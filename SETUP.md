@@ -12,8 +12,8 @@ The app's code is in https://github.com/mrdavefitz/family-returns . GitHub only 
 
 ## Part 1. Make the shared Sheet (Dave, on a computer, about 8 minutes)
 
-1. Go to **sheets.new** while signed in as Dave. A blank spreadsheet opens.
-2. Click the title "Untitled spreadsheet" and rename it **Family Returns**.
+1. Open the **Family Returns** Sheet in your Drive: https://docs.google.com/spreadsheets/d/1ID-42hxFTTkdmWCFpjjVnZMFqHHQRqD-uuOt1E6gOa8/edit . Claude already made it, with your open returns on the Returns tab.
+2. Leave the Returns tab's header row as it is; the app and the daily Gmail check rely on it.
 3. Menu **Extensions > Apps Script**. A code editor opens in a new tab.
 4. Delete the few lines already in `Code.gs`. Open
    https://github.com/mrdavefitz/family-returns/blob/main/apps-script/Code.gs ,
