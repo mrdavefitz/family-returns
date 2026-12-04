@@ -2,6 +2,14 @@
 
 About 15 minutes in total. Part 1 is on a computer, once. Parts 2 and 3 are on each phone.
 
+## Part 0. Put the app online (Dave, on a computer, 2 minutes)
+
+The app's code is in https://github.com/mrdavefitz/family-returns . GitHub only hosts free sites from public repositories. The code holds no personal data: your returns stay in your Google Sheet.
+
+1. Open https://github.com/mrdavefitz/family-returns/settings , scroll to **Danger Zone**, click **Change visibility > Change to public**, and confirm.
+2. Open https://github.com/mrdavefitz/family-returns/settings/pages . Under **Build and deployment**, Source **Deploy from a branch**, Branch **main**, folder **/ (root)**, click **Save**.
+3. After about a minute, https://mrdavefitz.github.io/family-returns/ opens the app.
+
 ## Part 1. Make the shared Sheet (Dave, on a computer, about 8 minutes)
 
 1. Go to **sheets.new** while signed in as Dave. A blank spreadsheet opens.
