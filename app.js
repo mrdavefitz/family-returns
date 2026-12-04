@@ -15,7 +15,8 @@
 
 /* ---------- Fixed choices offered as one-tap chips ---------- */
 const STORE_CHOICES = ["Amazon", "Target", "Walmart", "Costco", "Kohl's", "Home Depot", "Best Buy", "Old Navy"];
-const DROP_OFF_CHOICES = ["UPS Store", "Kohl's", "Whole Foods", "Same store", "FedEx", "USPS", "Mail it back"];
+// Most of the family's returns go to Staples, UPS and FedEx, so those come first.
+const DROP_OFF_CHOICES = ["Staples", "UPS Store", "FedEx", "Same store", "Whole Foods", "Kohl's", "USPS", "Mail it back"];
 const BRING_CHOICES = ["The item", "Original box", "Receipt", "Printed label", "Card used to pay", "All the parts"];
 const DEADLINE_CHOICES = [{ label: "1 week", days: 7 }, { label: "2 weeks", days: 14 }, { label: "30 days", days: 30 }, { label: "90 days", days: 90 }];
 const STATUS = { toReturn: "toReturn", returned: "returned", refunded: "refunded", kept: "kept" };
@@ -543,10 +544,13 @@ function renderNeedsYou(isLoading) {
  * returns go to different places. Only calm colours: warm ones are kept for warnings.
  */
 const PLACE_COLOUR_COUNT = 4;
-/** Colours are handed out in list order each time the list is drawn, so neighbouring places never share one. */
+/** The three usual places always keep their colour: FedEx cyan, UPS Store blue, Staples teal. */
+const USUAL_PLACE_COLOURS = { "FedEx": 0, "UPS Store": 1, "Staples": 2 };
+/** Any other place takes slate first, then the next colour along. */
 let placeColourByLabel = {};
 function placeColourClass(placeLabel) {
-  if (!(placeLabel in placeColourByLabel)) placeColourByLabel[placeLabel] = Object.keys(placeColourByLabel).length % PLACE_COLOUR_COUNT;
+  if (placeLabel in USUAL_PLACE_COLOURS) return "place-" + USUAL_PLACE_COLOURS[placeLabel];
+  if (!(placeLabel in placeColourByLabel)) placeColourByLabel[placeLabel] = (3 + Object.keys(placeColourByLabel).length) % PLACE_COLOUR_COUNT;
   return "place-" + placeColourByLabel[placeLabel];
 }
 
