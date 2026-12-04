@@ -52,9 +52,24 @@ The app's code is in https://github.com/mrdavefitz/family-returns . GitHub only 
 
 She doesn't need a Google, Claude or any other account for the app itself.
 
+## Part 4. Your wife's return emails (her, on a computer, about 5 minutes, once)
+
+Every 5 minutes a script in the Sheet reads Dave's Gmail (read only) and adds any new return straight to the list, with the QR code when the email has one. For her returns to show up the same way, her Gmail forwards just the return emails to Dave. Gmail only lets you set this up on a computer.
+
+1. On a computer, open **gmail.com** signed in as her. Click the **gear** (top right), then **See all settings**.
+2. Open the **Forwarding and POP/IMAP** tab. Click **Add a forwarding address**, type Dave's Gmail address, click **Next**, then **Proceed**, then **OK**.
+3. Dave gets an email from Google with a confirmation link. He clicks it. (Or he reads her the code in it, and she types it into the box on the same tab and clicks **Verify**.)
+4. Still on that tab, leave **Disable forwarding** selected, and scroll down and click **Save Changes**. This keeps all her other mail private.
+5. In the Gmail search box at the top, paste this, then press **Enter**:
+   `subject:(return OR "drop off" OR "drop-off") -subject:refund`
+6. Click the **Show search options** icon at the right end of the search box, then **Create filter**.
+7. Tick **Forward it to**, pick Dave's address, and click **Create filter**.
+
+That's it. From now on, a return she starts shows up on both phones within about 5 minutes. Only emails matching that search are forwarded, and the script ignores any that aren't a started return.
+
 ## Reminders
 
-- The daily Gmail check puts each deadline on the **Family** Google Calendar, two days early, with a phone alert at 9 AM the day before.
+- New returns arrive within about 5 minutes of the store's email. The 6:40 PM daily check still runs as a backup, marks refunds, and puts each deadline on the **Family** Google Calendar, two days early, with a phone alert at 9 AM the day before.
 - On each phone open **Google Calendar > ☰** and make sure **Family** is ticked.
 
 ## If something goes wrong
@@ -63,5 +78,6 @@ She doesn't need a Google, Claude or any other account for the app itself.
 | --- | --- |
 | "The connect link is out of date" | Someone re-ran setUp with a new key. Re-run **showConnectLink** and open the new link on both phones. |
 | "Not up to date" at the bottom of the list | No signal. The list shown is the last one this phone saw, and codes still show at the store. |
+| A return email didn't show up | In the Sheet's Apps Script, open **Executions** to see the last checks. Run **startWatchingGmail** again to restart them. |
 | Changed the script code | **Deploy > Manage deployments**, edit (pencil), Version **New version**, **Deploy**. The link stays the same. |
 | Returns missing from the Share menu | Open the app once from its home-screen icon, then share again. |
