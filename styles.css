@@ -1,6 +1,6 @@
 /* Family Returns styles, following Dave's Home Dashboard Standard v2.
-   COLOUR  ground and surface neutrals; Returns is the amber ("energy") system: tint for cards, mid for marks and
-           solid tiles, deep for text on the tint. Caution = due soon or a slow refund, fault = late, attention
+   COLOUR  ground and surface neutrals; Returns is violet (tint for cards, mid for marks and
+           solid tiles, deep for text); surprises are blue. Warm colours mean a warning and nothing else. Caution = due soon or a slow refund, fault = late, attention
            (magenta) = Needs you only, done (battery green) = returned and refunded.
    DEPTH   three shadows only: raised (cards, on tiles), sunk (tracks, inputs, off tiles), lit (the one primary
            button per screen). No outlines, borders, gradients or blur.
@@ -11,7 +11,7 @@
 :root{
   color-scheme:light;
   --ground:#f2f2ee;--surface:#ffffff;--sunk:#e9e9e4;--ink:#16171a;--muted:#5f636a;--divider:#e4e4df;
-  --returns-tint:#fdf3d3;--returns-mid:#f2c94c;--returns-deep:#7a5a00;
+  --returns-tint:#eeeafd;--returns-mid:#8f7cf4;--returns-deep:#4433a8;
   --done-tint:#dcf2ec;--done-mid:#5fbfa9;--done-deep:#0f5e4f;
   --info-tint:#e3ecfb;--info-mid:#6f9be6;--info-deep:#1f4a9a;
   --caution-tint:#fdebd9;--caution-mid:#f0a15b;--caution-deep:#8a4a0c;
@@ -32,7 +32,7 @@
   :root:not([data-theme="light"]){
     color-scheme:dark;
     --ground:#0f1012;--surface:#1a1b1e;--sunk:#141517;--ink:#eceef0;--muted:#a0a4ab;--divider:#2a2c30;
-    --returns-tint:#2b2612;--returns-mid:#e8c14a;--returns-deep:#f6d77a;
+    --returns-tint:#221e38;--returns-mid:#9d8cf6;--returns-deep:#c9bffb;
     --done-tint:#10282a;--done-mid:#5fc5ae;--done-deep:#8ee0cc;
     --info-tint:#141f33;--info-mid:#7aa5ef;--info-deep:#a9c4f5;
     --caution-tint:#33220f;--caution-mid:#f0a15b;--caution-deep:#f7be86;
@@ -46,7 +46,7 @@
 :root[data-theme="dark"]{
   color-scheme:dark;
   --ground:#0f1012;--surface:#1a1b1e;--sunk:#141517;--ink:#eceef0;--muted:#a0a4ab;--divider:#2a2c30;
-  --returns-tint:#2b2612;--returns-mid:#e8c14a;--returns-deep:#f6d77a;
+  --returns-tint:#221e38;--returns-mid:#9d8cf6;--returns-deep:#c9bffb;
   --done-tint:#10282a;--done-mid:#5fc5ae;--done-deep:#8ee0cc;
   --info-tint:#141f33;--info-mid:#7aa5ef;--info-deep:#a9c4f5;
   --caution-tint:#33220f;--caution-mid:#f0a15b;--caution-deep:#f7be86;
@@ -82,7 +82,7 @@ button:disabled{opacity:.5;cursor:default}
 /* The lit primary button: one per screen. Pressing flips its light instead of shrinking. */
 .primary,.green-button{background:var(--lit-fill);color:var(--lit-text);box-shadow:var(--lit);transition:none}
 .primary:active,.green-button:active{transform:translateY(1px);box-shadow:var(--lit-pressed)}
-.amber{background:var(--returns-mid);color:#16171a}
+.accent{background:var(--returns-mid);color:#16171a}
 .danger{background:var(--fault-tint);color:var(--fault-deep)}
 .text-button{background:none;box-shadow:none;padding:8px 4px;min-height:44px;font-weight:500;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .icon-button{width:44px;height:44px;min-height:44px;padding:0;border-radius:12px;flex:none}
@@ -122,7 +122,7 @@ button:disabled{opacity:.5;cursor:default}
 .chip.caution{background:var(--caution-tint);color:var(--caution-deep)}
 .chip.fault{background:var(--fault-tint);color:var(--fault-deep)}
 .chip.attention{background:var(--attention-mid);color:#16171a}
-.count{font:500 11px/1.4 var(--font-mono);border-radius:999px;padding:0 8px;background:var(--attention-mid);color:#16171a}
+.count{font:500 11px/1.4 var(--font-mono);border-radius:999px;padding:0 8px;background:var(--sunk);color:var(--muted);box-shadow:var(--sunken)}
 
 /* Icon tiles: tint with a deep icon, or solid mid with an ink icon when active. */
 .tile{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none;background:var(--returns-tint);color:var(--returns-deep)}
