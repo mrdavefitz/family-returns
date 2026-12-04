@@ -253,9 +253,11 @@ function saveQrCodePicture(address, threadId) {
     const response = UrlFetchApp.fetch(address, { muteHttpExceptions: true, followRedirects: true });
     if (response.getResponseCode() !== 200) return "";
     const blob = response.getBlob();
-    const contentType = blob.getContentType() || "image/png";
-    if (!/^image\/(png|jpeg|webp)$/.test(contentType)) return "";
-    return savePicture("data:" + contentType + ";base64," + Utilities.base64Encode(blob.getBytes()), "return-code-" + threadId + ".png");
+    const bytes = blob.getBytes();
+    // Storage services often label pictures "binary/octet-stream", so look at the first bytes instead.
+    const contentType = bytes[0] === -119 && bytes[1] === 80 ? "image/png" : (bytes[0] === -1 && bytes[1] === -40 ? "image/jpeg" : blob.getContentType());
+    if (!/^image\/(png|jpeg|webp)$/.test(contentType || "")) return "";
+    return savePicture("data:" + contentType + ";base64," + Utilities.base64Encode(bytes), "return-code-" + threadId + ".png");
   } catch (error) {
     Logger.log("Couldn't download the code picture: " + error);
     return "";

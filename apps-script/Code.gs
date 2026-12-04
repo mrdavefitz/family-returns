@@ -208,8 +208,10 @@ function saveReturn(returnRecord) {
     const rowNumber = findRowNumber(sheet, returnRecord.id);
     if (rowNumber) sheet.getRange(rowNumber, 1, 1, rowValues.length).setValues([rowValues]);
     else {
-      sheet.appendRow(rowValues.map(() => ""));
-      const newRowNumber = sheet.getLastRow();
+      // Write straight into the first row after the data. (appendRow of blank cells adds nothing, so it
+      // must never be used to reserve a row: the write would land on the last return instead.)
+      const newRowNumber = sheet.getLastRow() + 1;
+      if (newRowNumber > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), 10);
       sheet.getRange(newRowNumber, 1, 1, rowValues.length).setNumberFormat("@").setValues([rowValues]);
     }
     return returnRecord;
