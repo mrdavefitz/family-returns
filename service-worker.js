@@ -3,7 +3,7 @@
    - Receives screenshots sent from Android's Share menu and hands them to the app. */
 "use strict";
 
-const APP_CACHE_NAME = "family-returns-app-v5";
+const APP_CACHE_NAME = "family-returns-app-v6";
 const SHARED_PICTURE_CACHE_NAME = "family-returns-shared";
 const APP_FILES = ["./", "index.html", "styles.css", "app.js", "qrcode.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
