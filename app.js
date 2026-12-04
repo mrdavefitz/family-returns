@@ -497,7 +497,6 @@ function renderHome() {
     if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"list\">" + finished.map(rowHtml).join("") + "</div></details>";
     listContainer.innerHTML = isLoading ? "" : html;
     listContainer.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
-    listContainer.querySelectorAll("[data-show-codes]").forEach(button => button.addEventListener("click", () => openStoreQueue(button.dataset.showCodes.split(","), button.dataset.placeLabel)));
   }
 
   // Footer: when this list was last fetched, or a caution strip when it couldn't be.
@@ -556,15 +555,15 @@ function placeColourClass(placeLabel) {
  * (UPS Store, FedEx, Same store…), so one trip's returns sit together. Returns already handed in are last.
  */
 function placeGroupsHtml(records) {
-  const toReturn = records.filter(record => record.status === STATUS.toReturn);
-  const waiting = records.filter(record => record.status !== STATUS.toReturn);
+  // Something handed in today stays in its place, greyed, so a wrong scan can be put right before leaving the counter.
+  const isReturnedToday = record => record.status === STATUS.returned && record.returnedOn === todayAsDateString();
+  const toReturn = records.filter(record => record.status === STATUS.toReturn || isReturnedToday(record));
+  const waiting = records.filter(record => record.status !== STATUS.toReturn && !isReturnedToday(record));
   // "Same store" means back to the shop it came from, so those group by the shop's name.
   const placeOf = record => record.dropOffPlace === "Same store" && record.storeName ? record.storeName + " store" : (record.dropOffPlace || "Drop-off not set");
   const places = [];
   toReturn.forEach(record => { if (!places.includes(placeOf(record))) places.push(placeOf(record)); });
-  // Places to take things back get a "Show codes" button: it opens the full-screen codes for just that group.
-  const groupHtml = (label, icon, groupRecords, canShowCodes) => '<div class="place-group ' + (canShowCodes ? placeColourClass(label) : "place-waiting") + '"><h3 class="place-heading"><span class="place-tile">' + icon + "</span><span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.length + "</span>" +
-    (canShowCodes ? '<button type="button" class="show-codes" data-show-codes="' + escapeHtml(groupRecords.map(record => record.id).join(",")) + '" data-place-label="' + escapeHtml(label) + '">' + ICONS.code + " Show codes</button>" : "") + "</h3>" +
+  const groupHtml = (label, icon, groupRecords, isPlace) => '<div class="place-group ' + (isPlace ? placeColourClass(label) : "place-waiting") + '"><h3 class="place-heading"><span class="place-tile">' + icon + "</span><span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.filter(record => !isReturnedToday(record)).length + "</span></h3>" +
     '<div class="list">' + groupRecords.map(rowHtml).join("") + "</div></div>";
   let html = '<div class="person-groups">';
   places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place), true); });
@@ -585,6 +584,10 @@ function rowHtml(record) {
     // The drop-off place is the group heading above the row, so the row doesn't repeat it.
     if (record.assignedTo) detailParts.push(displayPerson(record.assignedTo) + (record.assignedTo === applicationState.personName ? " are" : " is") + " taking it");
     endHtml = record.deadlineDate ? '<div class="mono">' + escapeHtml(shortDate(record.deadlineDate)) + '</div><div class="meta">' + escapeHtml(deadlineInWords(record.deadlineDate).replace(" left", "")) + "</div>" : '<div class="meta">No deadline</div>';
+  } else if (record.status === STATUS.returned && record.returnedOn === todayAsDateString()) {
+    rowClass = "returned-today";
+    tileHtml = '<div class="tile">' + ICONS.check + "</div>";
+    detailParts = ["Returned today · tap to undo"];
   } else if (record.status === STATUS.returned) {
     if (isRefundLate(record)) rowClass = "caution";
     tileHtml = '<div class="tile ' + (isRefundLate(record) ? "caution quiet" : "done") + '">' + ICONS.money + "</div>";
@@ -972,6 +975,9 @@ function cleanRecordForSaving(draft) {
    ========================================================================= */
 function openDetail(recordId) {
   applicationState.openDetailId = recordId;
+  // The code is shown to the cashier from this screen, so keep the phone awake while it is open.
+  const record = applicationState.returnRecords.find(existing => existing.id === recordId);
+  if (record && record.status === STATUS.toReturn) keepScreenOn();
   renderDetail();
   openSheetWithBackButton("detail-sheet");
 }
@@ -1104,7 +1110,8 @@ elementById("detail-actions").addEventListener("click", async event => {
   if (!record) return;
   const action = button.dataset.action;
   try {
-    if (action === "mark-returned") { await updateRecord(recordId, { status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName }); showToast("Marked as returned. Watching for the refund."); }
+    // Back to the list, where it stays greyed for today in case the wrong code was scanned.
+    if (action === "mark-returned") { closeSheets(); await updateRecord(recordId, { status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName }); showToast("Returned. It stays greyed today: tap it to undo."); }
     else if (action === "mark-refunded") { await updateRecord(recordId, { status: STATUS.refunded, refundedOn: todayAsDateString() }); showToast("Refund noted. All done."); }
     else if (action === "undo-returned" || action === "reopen") { await updateRecord(recordId, { status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }); }
     else if (action === "keep") { await updateRecord(recordId, { status: STATUS.kept }); showToast("Off the list"); }
@@ -1244,7 +1251,7 @@ function renderStoreSummary() {
    ========================================================================= */
 const HELP_STEPS = [
   { title: "When you start a return", text: ["Screenshot the code (power and volume down). In the screenshot preview tap Share, then Returns.", "Or open Returns, tap Add a return, and pick the screenshot."] },
-  { title: "At the store", text: ["On the list, tap Show codes next to the place you're at. Show each code, then tap Returned ✓.", "The screen stays on while codes are showing."] },
+  { title: "At the store", text: ["Tap the item under the place you're at, show the code, then tap Mark as returned.", "It stays greyed on the list until tomorrow, so you can tap it and undo a wrong scan. The screen stays on while a code is showing."] },
   { title: "When the refund lands", text: ["Open the item and tap Refund arrived. If a refund is 10 days late, the item says so."] },
   { title: "Reminders", text: ["Each evening a check reads Dave's Gmail for new returns and puts deadlines on the Family Google Calendar, two days early."] }
 ];
