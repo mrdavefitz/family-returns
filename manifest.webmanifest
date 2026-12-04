@@ -15,8 +15,7 @@
     { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Add a return", "url": "./#add", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "I'm at the store", "url": "./#store", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Add a return", "url": "./#add", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ],
   "share_target": {
     "action": "./share-target",

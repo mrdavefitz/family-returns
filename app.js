@@ -496,6 +496,7 @@ function renderHome() {
     if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"list\">" + finished.map(rowHtml).join("") + "</div></details>";
     listContainer.innerHTML = isLoading ? "" : html;
     listContainer.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
+    listContainer.querySelectorAll("[data-show-codes]").forEach(button => button.addEventListener("click", () => openStoreQueue(button.dataset.showCodes.split(","), button.dataset.placeLabel)));
   }
 
   // Footer: when this list was last fetched, or a caution strip when it couldn't be.
@@ -543,11 +544,13 @@ function placeGroupsHtml(records) {
   const placeOf = record => record.dropOffPlace === "Same store" && record.storeName ? record.storeName + " store" : (record.dropOffPlace || "Drop-off not set");
   const places = [];
   toReturn.forEach(record => { if (!places.includes(placeOf(record))) places.push(placeOf(record)); });
-  const groupHtml = (label, icon, groupRecords) => '<div class="place-group"><h3 class="place-heading">' + icon + "<span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.length + "</span></h3>" +
+  // Places to take things back get a "Show codes" button: it opens the full-screen codes for just that group.
+  const groupHtml = (label, icon, groupRecords, canShowCodes) => '<div class="place-group"><h3 class="place-heading">' + icon + "<span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.length + "</span>" +
+    (canShowCodes ? '<button type="button" class="show-codes" data-show-codes="' + escapeHtml(groupRecords.map(record => record.id).join(",")) + '" data-place-label="' + escapeHtml(label) + '">' + ICONS.code + " Show codes</button>" : "") + "</h3>" +
     '<div class="list">' + groupRecords.map(rowHtml).join("") + "</div></div>";
   let html = '<div class="person-groups">';
-  places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place)); });
-  if (waiting.length) html += groupHtml("Waiting for the refund", ICONS.money, waiting);
+  places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place), true); });
+  if (waiting.length) html += groupHtml("Waiting for the refund", ICONS.money, waiting, false);
   return html + "</div>";
 }
 
@@ -1143,6 +1146,18 @@ function renderStorePlacePicker() {
   elementById("store-close-button").addEventListener("click", () => closeSheets());
   content.querySelectorAll("[data-place]").forEach(button => button.addEventListener("click", () => startStoreQueue(button.dataset.place)));
 }
+/** Opens the full-screen codes, one at a time, for the returns in one place group on the home list. */
+function openStoreQueue(recordIds, placeLabel) {
+  openSheetWithBackButton("store-sheet");
+  keepScreenOn();
+  storeSession.placeName = placeLabel;
+  storeSession.queueIds = recordIds;
+  storeSession.position = 0;
+  storeSession.returnedIds = [];
+  storeSession.skippedIds = [];
+  storeSession.showOriginal = false;
+  renderStoreCard();
+}
 function startStoreQueue(placeName) {
   const toReturn = groupReturns(applicationState.returnRecords).toReturn;
   storeSession.placeName = placeName;
@@ -1211,7 +1226,7 @@ function renderStoreSummary() {
    ========================================================================= */
 const HELP_STEPS = [
   { title: "When you start a return", text: ["Screenshot the code (power and volume down). In the screenshot preview tap Share, then Returns.", "Or open Returns, tap Add a return, and pick the screenshot."] },
-  { title: "At the store", text: ["Tap I'm at the store, pick the place, show each code, tap Returned ✓.", "The screen stays on while codes are showing."] },
+  { title: "At the store", text: ["On the list, tap Show codes next to the place you're at. Show each code, then tap Returned ✓.", "The screen stays on while codes are showing."] },
   { title: "When the refund lands", text: ["Open the item and tap Refund arrived. If a refund is 10 days late, the item says so."] },
   { title: "Reminders", text: ["Each evening a check reads Dave's Gmail for new returns and puts deadlines on the Family Google Calendar, two days early."] }
 ];
@@ -1332,7 +1347,6 @@ window.addEventListener("hashchange", routeFromHash);
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(() => { /* works without it, just not offline */ });
 elementById("add-return-button").addEventListener("click", () => openAddSheet(null));
-elementById("store-mode-button").addEventListener("click", openStoreMode);
 
 start();
 })();
