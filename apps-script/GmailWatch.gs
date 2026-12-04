@@ -191,7 +191,8 @@ function itemNameFrom(subject, text) {
     const fullLine = text.split("\n").find(line => line.toLowerCase().startsWith(shortened.toLowerCase()));
     itemName = fullLine ? fullLine : shortened;
   }
-  itemName = itemName.replace(/\s*\(\s*https?:\/\/\S*\s*\)\s*/g, " ").trim();
+  // Stores often cut long names short in the body too, so drop any trailing "..." left over.
+  itemName = itemName.replace(/\s*\(\s*https?:\/\/\S*\s*\)\s*/g, " ").replace(/\s*(\.\.\.|…)\s*$/, "").trim();
   if (itemName.length > 80) itemName = itemName.slice(0, 80).replace(/\s+\S*$/, "");
   if (itemName && itemName === itemName.toUpperCase()) itemName = toTitleCase(itemName);
   return itemName;
