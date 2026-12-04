@@ -133,6 +133,7 @@ function handleRequest(request) {
       case "delete": deleteReturn(request.id); return jsonResponse({ ok: true });
       case "uploadImage": return jsonResponse({ ok: true, fileId: savePicture(request.dataUrl, request.fileName) });
       case "image": return jsonResponse({ ok: true, dataUrl: readPicture(request.fileId) });
+      case "importFromEmail": return jsonResponse({ ok: true, ...importFromEmail(request.returnRecord) });
       default: return jsonResponse({ ok: false, error: "unknown_action" });
     }
   } catch (error) {
@@ -215,6 +216,60 @@ function saveReturn(returnRecord) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Adds a return found in someone's Gmail, without ever making a duplicate or undoing a change made on a phone.
+ * A return counts as already on the list when a row has the same id, the same email thread, or the same order
+ * number with a similar item name. Then only empty cells are filled in (for example the QR code picture),
+ * and the row's status, dates and notes are left exactly as they are.
+ * Answers { result: "added" | "updated" | "unchanged", id }.
+ */
+function importFromEmail(incoming) {
+  if (!incoming || !incoming.id || !incoming.itemName) throw new Error("An imported return needs an id and an item name.");
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const existing = readAllReturns().find(record => isSameReturn(record, incoming));
+    if (!existing) {
+      lock.releaseLock();
+      saveReturn(incoming);
+      return { result: "added", id: incoming.id };
+    }
+    const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "orderNumber", "refundAmount", "sourceEmailThreadId", "sourceEmailUrl"];
+    const changes = {};
+    fillableFields.forEach(fieldName => { if (!existing[fieldName] && incoming[fieldName]) changes[fieldName] = incoming[fieldName]; });
+    // An exact date from the email replaces a guessed one.
+    if (existing.deadlineIsEstimate && incoming.deadlineDate && !incoming.deadlineIsEstimate) {
+      changes.deadlineDate = incoming.deadlineDate;
+      changes.deadlineIsEstimate = false;
+    }
+    if (!Object.keys(changes).length) return { result: "unchanged", id: existing.id };
+    lock.releaseLock();
+    saveReturn(Object.assign({}, existing, changes, { updatedAt: Date.now(), updatedBy: incoming.updatedBy || "Gmail" }));
+    return { result: "updated", id: existing.id, filled: Object.keys(changes) };
+  } finally {
+    try { lock.releaseLock(); } catch (error) { /* already released */ }
+  }
+}
+
+function isSameReturn(record, incoming) {
+  if (record.id === incoming.id) return true;
+  if (incoming.sourceEmailThreadId && record.sourceEmailThreadId === incoming.sourceEmailThreadId) return true;
+  if (incoming.orderNumber && record.orderNumber === incoming.orderNumber) {
+    return wordsOverlap(record.itemName, incoming.itemName);
+  }
+  return false;
+}
+
+/** True when two item names share most of their first few meaningful words ("Hobbywing QuicRun WP" vs "HOBBYWING QUICRUN WP 10BL120"). */
+function wordsOverlap(firstName, secondName) {
+  const wordsOf = name => String(name || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(word => word.length > 2).slice(0, 4);
+  const firstWords = wordsOf(firstName);
+  const secondWords = wordsOf(secondName);
+  if (!firstWords.length || !secondWords.length) return true;
+  const shared = firstWords.filter(word => secondWords.indexOf(word) >= 0).length;
+  return shared >= Math.min(2, firstWords.length, secondWords.length);
 }
 
 /** Deletes a return's row and moves its pictures to the Drive bin. */

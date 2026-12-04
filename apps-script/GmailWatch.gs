@@ -1,0 +1,260 @@
+/**
+ * Family Returns: the Gmail watcher.
+ *
+ * Every 5 minutes this looks for emails saying a return was started (Amazon, Target, Walmart and most other
+ * stores), and adds each one to the Returns tab straight away, with the QR code picture when the email has one.
+ * Both phones show it within 30 seconds.
+ *
+ * - Gmail is only ever READ. The script asks Google for read-only Gmail access (see appsscript.json), so it
+ *   could not send, label, archive or delete mail even if it tried.
+ * - It lives in the same Apps Script project as Code.gs, so it adds rows directly, with no key needed.
+ * - Your wife's return emails reach it through a Gmail forwarding filter in her account (see SETUP.md).
+ * - Nothing is ever duplicated: importFromEmail (in Code.gs) skips a return that is already on the list and only
+ *   fills in empty cells, such as a missing QR code. The 6:40 PM daily Claude check uses the same ids
+ *   ("gmail-" + the email thread id), so it skips these too, and still adds calendar reminders and refunds.
+ *
+ * To switch it on: pick startWatchingGmail in the function list and click Run. To switch it off: stopWatchingGmail.
+ */
+
+/** How far back each check looks. The list of emails already handled stops anything being read twice. */
+const GMAIL_SEARCH =
+  'newer_than:3d -in:spam -in:trash (subject:(return OR "drop off" OR "drop-off" OR RMA) OR "return label" OR "return code" OR "drop off by")';
+const MINUTES_BETWEEN_CHECKS = 5;
+const HANDLED_THREADS_PROPERTY = "GMAIL_WATCH_HANDLED_THREADS";
+const HANDLED_THREADS_TO_REMEMBER = 300;
+
+/** Subjects that mean a return was started and something has to go back. */
+const RETURN_STARTED_SUBJECT = /(return (request )?(is |has been )?(confirmed|started|created|initiated|approved|accepted|submitted))|return (label|code|request)|drop.?off|ready to (ship|drop)|your return/i;
+/** Subjects that are about something else: refunds, received parcels, policies, marketing. */
+const NOT_A_NEW_RETURN_SUBJECT = /refund|received|credited|processed|completed|policy|window|eligible|deal|sale|% off|survey|review/i;
+
+/** Store names from the sender's address, for stores whose emails don't say it plainly. */
+const STORES_BY_SENDER_DOMAIN = {
+  "amazon.com": "Amazon", "target.com": "Target", "walmart.com": "Walmart", "costco.com": "Costco",
+  "kohls.com": "Kohl's", "homedepot.com": "Home Depot", "bestbuy.com": "Best Buy", "oldnavy.com": "Old Navy",
+  "gap.com": "Gap", "nordstrom.com": "Nordstrom", "rei.com": "REI", "zappos.com": "Zappos", "wayfair.com": "Wayfair",
+  "lowes.com": "Lowe's", "macys.com": "Macy's", "ikea.com": "IKEA", "chewy.com": "Chewy", "ebay.com": "eBay"
+};
+
+/** Turns on the 5-minute check, then runs it once now. Safe to run again. */
+function startWatchingGmail() {
+  stopWatchingGmail();
+  ScriptApp.newTrigger("checkGmailForReturns").timeBased().everyMinutes(MINUTES_BETWEEN_CHECKS).create();
+  checkGmailForReturns();
+  Logger.log("Watching Gmail for returns every " + MINUTES_BETWEEN_CHECKS + " minutes.");
+}
+
+/** Turns the check off. */
+function stopWatchingGmail() {
+  ScriptApp.getProjectTriggers()
+    .filter(trigger => trigger.getHandlerFunction() === "checkGmailForReturns")
+    .forEach(trigger => ScriptApp.deleteTrigger(trigger));
+}
+
+/** The 5-minute check. Each new return email becomes a row; each thread is only handled once. */
+function checkGmailForReturns() {
+  const properties = PropertiesService.getScriptProperties();
+  const handledThreadIds = JSON.parse(properties.getProperty(HANDLED_THREADS_PROPERTY) || "[]");
+  const threadList = Gmail.Users.Threads.list("me", { q: GMAIL_SEARCH, maxResults: 25 });
+  const threads = (threadList && threadList.threads) || [];
+
+  threads.forEach(threadSummary => {
+    if (handledThreadIds.indexOf(threadSummary.id) >= 0) return;
+    try {
+      const returnRecord = returnFromThread(threadSummary.id);
+      if (returnRecord) {
+        const outcome = importFromEmail(returnRecord);
+        Logger.log(outcome.result + ": " + returnRecord.itemName + " (" + returnRecord.storeName + ")");
+      }
+      handledThreadIds.push(threadSummary.id);
+    } catch (error) {
+      // Left unhandled on purpose, so the next check tries this email again.
+      Logger.log("Couldn't read thread " + threadSummary.id + ": " + error);
+    }
+  });
+
+  properties.setProperty(HANDLED_THREADS_PROPERTY, JSON.stringify(handledThreadIds.slice(-HANDLED_THREADS_TO_REMEMBER)));
+}
+
+/* ------------------------------------------------------------------------- */
+/* Reading one email                                                         */
+/* ------------------------------------------------------------------------- */
+
+/** Builds a return from the newest message in a thread, or answers null when it isn't a started return. */
+function returnFromThread(threadId) {
+  const thread = Gmail.Users.Threads.get("me", threadId, { format: "full" });
+  const message = thread.messages[thread.messages.length - 1];
+  const headers = headersOf(message);
+  const subject = headers.subject || "";
+  if (!RETURN_STARTED_SUBJECT.test(subject) || NOT_A_NEW_RETURN_SUBJECT.test(subject)) return null;
+
+  const html = bodyOfType(message.payload, "text/html");
+  const text = html ? htmlToText(html) : bodyOfType(message.payload, "text/plain");
+  const emailDate = new Date(Number(message.internalDate));
+  const storeName = storeFromSender(headers.from || "");
+
+  const itemName = itemNameFrom(subject, text);
+  if (!itemName) return null;
+  const deadline = deadlineFrom(text, emailDate);
+  const qrCodeAddress = html ? qrCodeImageAddress(html) : "";
+  const now = Date.now();
+
+  return {
+    id: "gmail-" + threadId,
+    status: "toReturn",
+    itemName: itemName,
+    storeName: storeName,
+    dropOffPlace: dropOffPlaceFrom(text),
+    deadlineDate: deadline.date,
+    deadlineIsEstimate: deadline.isEstimate,
+    orderNumber: orderNumberFrom(text),
+    refundAmount: "",
+    bringItems: ["The item"],
+    assignedTo: "",
+    notes: "Added from Gmail" + (qrCodeAddress ? " with the return code." : ". Open the store's app for the QR code, screenshot it, and share it to Returns."),
+    codeFormat: "",
+    codeText: "",
+    codeImageFileId: qrCodeAddress ? saveQrCodePicture(qrCodeAddress, threadId) : "",
+    codeCropFileId: "",
+    receiptImageFileId: "",
+    addedBy: "",
+    createdAt: now,
+    updatedAt: now,
+    updatedBy: "Gmail watcher",
+    importedFromGmail: true,
+    sourceEmailThreadId: threadId,
+    sourceEmailUrl: "https://mail.google.com/mail/#all/" + threadId
+  };
+}
+
+function headersOf(message) {
+  const headers = {};
+  (message.payload.headers || []).forEach(header => { headers[header.name.toLowerCase()] = header.value; });
+  return headers;
+}
+
+/** Finds the first part of the given type anywhere in the message and decodes it. */
+function bodyOfType(part, mimeType) {
+  if (part.mimeType === mimeType && part.body && part.body.data) {
+    return Utilities.newBlob(Utilities.base64DecodeWebSafe(part.body.data)).getDataAsString("UTF-8");
+  }
+  for (const childPart of part.parts || []) {
+    const found = bodyOfType(childPart, mimeType);
+    if (found) return found;
+  }
+  return "";
+}
+
+/** Plain text with one line per block, so "Drop off by" and its date sit on nearby lines. */
+function htmlToText(html) {
+  return html
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/(p|div|tr|td|li|h\d|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"')
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s*\n\s*/g, "\n")
+    .trim();
+}
+
+function storeFromSender(fromHeader) {
+  const domainMatch = /@([a-z0-9.-]+)/i.exec(fromHeader);
+  const domain = domainMatch ? domainMatch[1].toLowerCase() : "";
+  for (const knownDomain in STORES_BY_SENDER_DOMAIN) {
+    if (domain === knownDomain || domain.endsWith("." + knownDomain)) return STORES_BY_SENDER_DOMAIN[knownDomain];
+  }
+  const displayName = fromHeader.replace(/<.*>/, "").replace(/"/g, "").trim();
+  return displayName || domain;
+}
+
+/** "Return request confirmed for HOBBYWING QUICRUN..." gives the item; the full name is looked up in the body. */
+function itemNameFrom(subject, text) {
+  const subjectMatch = /\b(?:for|of)\s+["“]?(.+?)["”]?\s*$/i.exec(subject);
+  let itemName = subjectMatch ? subjectMatch[1] : "";
+  const shortened = itemName.replace(/(\.\.\.|…)$/, "").trim();
+  if (shortened && shortened !== itemName) {
+    // The subject was cut short: use the full line from the body that starts the same way.
+    const fullLine = text.split("\n").find(line => line.toLowerCase().startsWith(shortened.toLowerCase()));
+    itemName = fullLine ? fullLine : shortened;
+  }
+  itemName = itemName.replace(/\s*\(\s*https?:\/\/\S*\s*\)\s*/g, " ").trim();
+  if (itemName.length > 80) itemName = itemName.slice(0, 80).replace(/\s+\S*$/, "");
+  if (itemName && itemName === itemName.toUpperCase()) itemName = toTitleCase(itemName);
+  return itemName;
+}
+
+/** "HOBBYWING QUICRUN WP 10BL120 G2 ESC" becomes "Hobbywing Quicrun WP 10BL120 G2 ESC": short words and model numbers stay as they are. */
+function toTitleCase(text) {
+  return text.split(" ").map(word => (word.length <= 3 || /\d/.test(word) ? word : word.charAt(0) + word.slice(1).toLowerCase())).join(" ");
+}
+
+function orderNumberFrom(text) {
+  const amazon = /\b(\d{3}-\d{7}-\d{7})\b/.exec(text);
+  if (amazon) return amazon[1];
+  const general = /order\s*(?:#|number|no\.?)\s*:?\s*([A-Z0-9][A-Z0-9-]{5,})/i.exec(text);
+  return general ? general[1] : "";
+}
+
+/** The drop-off or return-by date, or 30 days after the email (marked as a guess). */
+function deadlineFrom(text, emailDate) {
+  const patterns = [
+    /drop\s*off by\s*\n?\s*(?:[A-Za-z]{3,9},?\s+)?([A-Za-z]{3,9}\.?\s+\d{1,2}(?:,\s*\d{4})?)/i,
+    /(?:return|send|ship)[^.\n]{0,60}?\bby\s+(?:[A-Za-z]{3,9},?\s+)?([A-Za-z]{3,9}\.?\s+\d{1,2}(?:,\s*\d{4})?)/i
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    const date = match ? dateFromMonthAndDay(match[1], emailDate) : null;
+    if (date) return { date: date, isEstimate: false };
+  }
+  const guess = new Date(emailDate.getTime() + 30 * 86400000);
+  return { date: Utilities.formatDate(guess, Session.getScriptTimeZone(), "yyyy-MM-dd"), isEstimate: true };
+}
+
+/** "Feb 1" or "Feb 1, 2027" as YYYY-MM-DD. Without a year, the first such date on or after the email. */
+function dateFromMonthAndDay(monthAndDay, emailDate) {
+  const match = /([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:,\s*(\d{4}))?/.exec(monthAndDay);
+  if (!match) return null;
+  const monthIndex = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(match[1].slice(0, 3).toLowerCase());
+  if (monthIndex < 0) return null;
+  let year = match[3] ? Number(match[3]) : emailDate.getFullYear();
+  let date = new Date(year, monthIndex, Number(match[2]));
+  if (!match[3] && date < new Date(emailDate.getFullYear(), emailDate.getMonth(), emailDate.getDate())) date = new Date(year + 1, monthIndex, Number(match[2]));
+  return Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyy-MM-dd");
+}
+
+/** The drop-off place in the same words the phone app's chips use. */
+function dropOffPlaceFrom(text) {
+  const match = /drop\s*off\s*location\s*\n\s*([^\n]+)/i.exec(text) || /drop (?:it )?off at (?:any |a |the )?([^\n.,]+)/i.exec(text);
+  if (!match) return "";
+  const place = match[1].trim();
+  const knownPlaces = [["UPS", "UPS Store"], ["Whole Foods", "Whole Foods"], ["Kohl", "Kohl's"], ["FedEx", "FedEx"], ["USPS", "USPS"],
+    ["Post Office", "USPS"], ["Amazon Fresh", "Amazon Fresh"], ["Staples", "Staples"], ["Locker", "Amazon Locker"], ["Hub", "Amazon Hub"]];
+  for (const [clue, name] of knownPlaces) { if (place.toLowerCase().indexOf(clue.toLowerCase()) >= 0) return name; }
+  return place.replace(/\s*drop\s*off\s*$/i, "").slice(0, 40);
+}
+
+/** The address of a QR code or barcode picture in the email, such as Amazon's return code. */
+function qrCodeImageAddress(html) {
+  const images = html.match(/<img\b[^>]*>/gi) || [];
+  for (const imageTag of images) {
+    const source = (/\ssrc="([^"]+)"/i.exec(imageTag) || [])[1] || "";
+    const altText = (/\salt="([^"]*)"/i.exec(imageTag) || [])[1] || "";
+    if (/qr|barcode|return.?code/i.test(source + " " + altText)) return source.replace(/&amp;/g, "&");
+  }
+  return "";
+}
+
+/** Downloads the code picture into the Family Returns pictures folder, so it still shows after the link expires. */
+function saveQrCodePicture(address, threadId) {
+  try {
+    const response = UrlFetchApp.fetch(address, { muteHttpExceptions: true, followRedirects: true });
+    if (response.getResponseCode() !== 200) return "";
+    const blob = response.getBlob();
+    const contentType = blob.getContentType() || "image/png";
+    if (!/^image\/(png|jpeg|webp)$/.test(contentType)) return "";
+    return savePicture("data:" + contentType + ";base64," + Utilities.base64Encode(blob.getBytes()), "return-code-" + threadId + ".png");
+  } catch (error) {
+    Logger.log("Couldn't download the code picture: " + error);
+    return "";
+  }
+}
