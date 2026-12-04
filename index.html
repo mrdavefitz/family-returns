@@ -5,38 +5,45 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Returns</title>
 <meta name="description" content="Family Returns: one shared list of things to send back, with big scannable codes at the store.">
-<meta name="theme-color" content="#ffd24a">
+<meta name="theme-color" content="#f2f2ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700;800&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
 <main class="band" id="home-view"><div class="wrap">
   <div class="topbar">
-    <span class="brand">Returns</span>
-    <button class="text-button" id="open-setup-button" type="button">Settings and help</button>
+    <h1>Returns</h1>
+    <button class="icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
   </div>
-  <h1 id="home-headline">Loading your returns</h1>
-  <p class="soft" id="home-subline">Shared between both your phones.</p>
+  <!-- The hero: how many things are waiting to go back, and when the next one is due. -->
+  <div class="card returns" id="home-hero">
+    <div class="hero"><span class="hero-number" id="home-headline">–</span><span class="hero-unit" id="home-hero-unit">to return</span></div>
+    <span class="chip on-tint" id="home-subline">Loading your returns</span>
+  </div>
   <div class="big-actions">
-    <button class="amber" id="add-return-button" type="button">+ Add a return</button>
-    <button class="primary" id="store-mode-button" type="button">I'm at the store</button>
+    <button class="amber" id="store-mode-button" type="button">I'm at the store</button>
+    <button id="add-return-button" type="button">+ Add a return</button>
   </div>
   <div class="install-banner" id="install-banner" hidden>
     <span>Put Returns on your home screen.</span>
-    <button type="button" id="install-button">Install</button>
+    <button type="button" class="small-button" id="install-button">Install</button>
     <button type="button" class="text-button" id="install-not-now-button">Not now</button>
   </div>
   <div class="banner" id="example-banner" hidden>
     <p id="example-banner-text">These are example returns. Nothing you do here is saved.</p>
     <button type="button" id="leave-examples-button">Leave examples</button>
   </div>
+  <!-- Needs you: returns missing a code, late, or with a slow refund. Newest first. -->
+  <section id="needs-you" aria-label="Needs you"></section>
   <div id="return-list"></div>
-  <p class="sync-status" id="sync-status"></p>
+  <div class="sync-status" id="sync-status" role="status"></div>
 </div></main>
 
 <!-- First run: connect this phone to the family's Google Sheet -->
@@ -68,7 +75,8 @@
 </div></div></section>
 
 <section class="sheet" id="add-sheet" hidden aria-label="Add a return"><div class="band"><div class="wrap">
-  <div class="sheet-head"><h1 id="add-sheet-title">Add a return</h1><button type="button" class="text-button" data-close-sheet>Cancel</button></div>
+<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b id="add-sheet-crumb">Add a return</b></nav>
+  <h1 id="add-sheet-title">Add a return</h1>
   <form id="add-form" novalidate>
     <div class="field-block">
       <span class="label">1. The return code</span>
@@ -129,9 +137,11 @@
 </div></div></section>
 
 <section class="sheet" id="detail-sheet" hidden aria-label="Return details"><div class="band"><div class="wrap">
-  <div class="sheet-head"><span class="brand" id="detail-store"></span><button type="button" class="text-button" data-close-sheet>Close</button></div>
-  <h1 id="detail-item"></h1>
-  <p class="status-line" id="detail-status"></p>
+<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b id="detail-store">Details</b></nav>
+  <div>
+    <h1 id="detail-item"></h1>
+    <span class="chip returns" id="detail-status"></span>
+  </div>
   <div id="detail-code"></div>
   <dl class="facts" id="detail-facts"></dl>
   <ul class="bring" id="detail-bring"></ul>
@@ -143,7 +153,8 @@
 <section class="sheet store-sheet" id="store-sheet" hidden aria-label="In-store mode"><div class="band"><div class="wrap" id="store-content"></div></div></section>
 
 <section class="sheet" id="setup-sheet" hidden aria-label="Settings and help"><div class="band"><div class="wrap">
-  <div class="sheet-head"><h1>Settings and help</h1><button type="button" class="text-button" data-close-sheet>Close</button></div>
+<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Settings and help</b></nav>
+  <h1>Settings and help</h1>
   <dl class="facts" id="settings-facts"></dl>
   <div class="action-grid">
     <button type="button" id="change-person-button">Change name</button>

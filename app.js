@@ -370,66 +370,163 @@ function isRefundLate(record) {
 }
 
 /* =========================================================================
-   Home screen
+   Icons, drawn inline so they work offline and take the colour of their tile
+   ========================================================================= */
+const ICONS = {
+  parcel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Zm0 0L12 12l9-4.5M12 12v9"/></svg>',
+  code: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2m4 0v2m-6 4h6"/></svg>',
+  late: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 7v5l3 2"/></svg>',
+  money: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>',
+  calm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+};
+
+/** The breadcrumb at the top of every screen except Home, with one tap back to Home. */
+function breadcrumbHtml(currentPlace, backButtonId) {
+  return '<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" id="' + backButtonId + '" aria-label="Back">' + ICONS.back + "</button>" +
+    '<span>Returns</span><span aria-hidden="true">›</span>' + currentPlace + "</nav>";
+}
+
+/* =========================================================================
+   Words and dates for the list
+   ========================================================================= */
+/** "Dec 28" this year, "Feb 1, 2027" in another year. */
+function shortDate(dateString) {
+  if (!dateString) return "";
+  const date = dateStringToLocalDate(dateString);
+  const options = { month: "short", day: "numeric" };
+  if (date.getFullYear() !== new Date().getFullYear()) options.year = "numeric";
+  return date.toLocaleDateString(undefined, options);
+}
+/** "today", "yesterday", "3 days ago" for a week, then the date. */
+function addedWhen(timestamp) {
+  if (!timestamp) return "";
+  const days = -daysFromToday(dateToDateString(new Date(Number(timestamp))));
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 7) return days + " days ago";
+  return shortDate(dateToDateString(new Date(Number(timestamp))));
+}
+function hasCode(record) {
+  return Boolean(record.codeText || record.codeImageFileId || record.codeCropFileId || record.localImageUrl || record.localCropUrl);
+}
+function isLate(record) {
+  const days = daysFromToday(record.deadlineDate);
+  return record.status === STATUS.toReturn && days !== null && days < 0;
+}
+function plural(count, singular, pluralWord) { return count + " " + (count === 1 ? singular : (pluralWord || singular + "s")); }
+
+/** Everything that needs one of you to do something, newest first. */
+function itemsThatNeedYou(records) {
+  const items = [];
+  records.forEach(record => {
+    if (isLate(record)) items.push({ record, kind: "fault", icon: ICONS.late, reason: plural(-daysFromToday(record.deadlineDate), "day") + " late", actionLabel: "Open", action: "open" });
+    else if (record.status === STATUS.toReturn && !hasCode(record)) items.push({ record, kind: "attention", icon: ICONS.code, reason: "No code yet", actionLabel: "Add code", action: "edit" });
+    else if (isRefundLate(record)) items.push({ record, kind: "caution", icon: ICONS.money, reason: "Refund late, check the card", actionLabel: "Open", action: "open" });
+  });
+  return items.sort((first, second) => (Number(second.record.createdAt) || 0) - (Number(first.record.createdAt) || 0));
+}
+
+/* =========================================================================
+   Home screen: hero, Needs you, then the list
    ========================================================================= */
 function renderHome() {
   const { toReturn, waitingForRefund, finished } = groupReturns(applicationState.returnRecords);
-  const headline = elementById("home-headline");
-  const subline = elementById("home-subline");
+  const isLoading = !applicationState.hasLoadedOnce && !applicationState.isShowingExamples && !applicationState.returnRecords.length;
   elementById("example-banner").hidden = !applicationState.isShowingExamples;
 
-  if (!applicationState.hasLoadedOnce && !applicationState.isShowingExamples && !applicationState.returnRecords.length) headline.textContent = "Loading your returns";
-  else if (toReturn.length === 0) headline.textContent = "Nothing to return";
-  else headline.textContent = toReturn.length + (toReturn.length === 1 ? " thing" : " things") + " to return";
+  // Hero: the count to return. The card turns caution when something is due soon, fault when something is late.
+  const lateCount = toReturn.filter(isLate).length;
+  const urgentCount = toReturn.filter(isUrgent).length - lateCount;
+  const hero = elementById("home-hero");
+  hero.className = "card " + (lateCount ? "fault" : urgentCount ? "caution" : "returns");
+  elementById("home-headline").textContent = isLoading ? "–" : String(toReturn.length);
+  elementById("home-hero-unit").textContent = "to return";
+  const subline = elementById("home-subline");
+  if (isLoading) subline.textContent = "Loading your returns";
+  else if (lateCount) subline.innerHTML = escapeHtml(plural(lateCount, "return")) + " past the deadline";
+  else if (toReturn.length && toReturn[0].deadlineDate) subline.innerHTML = 'Next due <span class="mono">' + escapeHtml(friendlyDate(toReturn[0].deadlineDate)) + '</span> · <span class="mono">' + escapeHtml(deadlineInWords(toReturn[0].deadlineDate).toLowerCase()) + "</span>";
+  else if (toReturn.length) subline.textContent = "No deadline set";
+  else subline.textContent = "Nothing due";
 
-  const urgentCount = toReturn.filter(isUrgent).length;
-  if (urgentCount > 0) subline.textContent = urgentCount + " due in the next " + DAYS_UNTIL_URGENT + " days. Next: " + toReturn[0].itemName + ", " + deadlineInWords(toReturn[0].deadlineDate).toLowerCase() + ".";
-  else if (toReturn.length > 0) subline.textContent = "Next deadline " + friendlyDate(toReturn[0].deadlineDate) + ". Shared between both your phones.";
-  else subline.textContent = "Shared between both your phones.";
+  renderNeedsYou(isLoading);
 
   const listContainer = elementById("return-list");
   if (applicationState.hasLoadedOnce && applicationState.returnRecords.length === 0 && !applicationState.isShowingExamples) {
-    listContainer.innerHTML = '<div class="empty"><p><b>Your list is empty.</b></p><p>When you start a return in a store\'s app, take a screenshot of the code. Then either share it to Returns from the screenshot preview, or tap <b>Add a return</b> and pick it.</p></div>';
+    listContainer.innerHTML = '<div class="empty"><p class="title-line">Your list is empty</p><p class="soft">When you start a return in a store\'s app, take a screenshot of the code. Then share it to Returns from the screenshot preview, or tap <b>Add a return</b> and pick it.</p></div>';
   } else {
-    let html = toReturn.map(slipHtml).join("");
-    if (waitingForRefund.length) html += "<h2>Waiting for the refund</h2>" + waitingForRefund.map(slipHtml).join("");
-    if (finished.length) html += '<details class="group"><summary>' + finished.length + " done</summary>" + finished.map(slipHtml).join("") + "</details>";
-    listContainer.innerHTML = html;
-    listContainer.querySelectorAll("[data-return-id]").forEach(slip => slip.addEventListener("click", () => openDetail(slip.dataset.returnId)));
+    let html = "";
+    if (toReturn.length) html += '<h2>To return</h2><div class="list">' + toReturn.map(rowHtml).join("") + "</div>";
+    html += '<h2>Waiting for a refund</h2><div class="list">' + (waitingForRefund.length ? waitingForRefund.map(rowHtml).join("")
+      : '<div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">None right now</div><div class="meta">Returned items show here until the money is back</div></div><div class="row-end mono soft">0</div></div>') + "</div>";
+    if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"list\">" + finished.map(rowHtml).join("") + "</div></details>";
+    listContainer.innerHTML = isLoading ? "" : html;
+    listContainer.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
   }
 
+  // Footer: when this list was last fetched, or a caution strip when it couldn't be.
   const syncStatus = elementById("sync-status");
-  syncStatus.classList.toggle("problem", Boolean(applicationState.syncProblem));
-  if (applicationState.isShowingExamples) syncStatus.textContent = "";
-  else if (applicationState.syncProblem) syncStatus.textContent = "Not up to date: " + applicationState.syncProblem + " Showing the last list this phone saw.";
-  else if (applicationState.lastSyncedAt) syncStatus.textContent = "Up to date as of " + new Date(applicationState.lastSyncedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) + ".";
-  else syncStatus.textContent = "";
+  syncStatus.classList.toggle("problem", Boolean(applicationState.syncProblem) && !applicationState.isShowingExamples);
+  const timeText = applicationState.lastSyncedAt ? new Date(applicationState.lastSyncedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
+  if (applicationState.isShowingExamples) syncStatus.innerHTML = "<span>Examples · nothing is saved</span>";
+  else if (applicationState.syncProblem) syncStatus.textContent = "Not up to date. " + applicationState.syncProblem + " Showing the last list this phone saw" + (timeText ? ", as of " + timeText : "") + ". Codes still show at the store.";
+  else syncStatus.innerHTML = "<span>" + (timeText ? "Up to date · as of " + escapeHtml(timeText) : "") + "</span><span>" + escapeHtml(applicationState.personName || "") + "</span>";
 }
 
-function slipHtml(record) {
-  let slipClass = "finished";
-  let dueText = "";
-  if (record.status === STATUS.toReturn) {
-    slipClass = isUrgent(record) ? "urgent" : "to-return";
-    dueText = deadlineInWords(record.deadlineDate);
-  } else if (record.status === STATUS.returned) {
-    slipClass = "refund-watch";
-    dueText = isRefundLate(record) ? "Refund late, check the card" : "Returned " + friendlyDate(record.returnedOn);
-  } else if (record.status === STATUS.refunded) {
-    dueText = "Refunded " + (record.refundedOn ? friendlyDate(record.refundedOn) : "");
-  } else {
-    dueText = "Kept it";
+function renderNeedsYou(isLoading) {
+  const container = elementById("needs-you");
+  if (isLoading) { container.innerHTML = ""; return; }
+  const items = itemsThatNeedYou(applicationState.returnRecords);
+  if (!items.length) {
+    container.innerHTML = '<div class="card done" style="display:flex;gap:16px;align-items:center"><div class="tile done" style="background:var(--done-mid);color:#16171a">' + ICONS.calm + '</div><div class="title-line">Nothing needs you</div></div>';
+    return;
   }
-  const picture = record.status === STATUS.toReturn ? codePictureHtml(record, "thumb") : "";
-  const thumbnail = picture ? '<div class="thumb">' + picture + "</div>" : '<div class="thumb no-code">' + (record.status === STATUS.toReturn ? "No code yet" : "") + "</div>";
-  const metaParts = [];
-  if (record.status === STATUS.toReturn && record.deadlineDate) metaParts.push("by " + escapeHtml(friendlyDate(record.deadlineDate)));
-  if (record.dropOffPlace) metaParts.push(escapeHtml(record.dropOffPlace));
-  if (record.assignedTo && record.status === STATUS.toReturn) metaParts.push(escapeHtml(displayPerson(record.assignedTo)) + (record.assignedTo === applicationState.personName ? " are" : " is") + " taking it");
-  return '<button type="button" class="slip ' + slipClass + '" data-return-id="' + escapeHtml(record.id) + '">' +
-    '<div><div class="store">' + escapeHtml(record.storeName || "Store not set") + '</div><div class="item">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
-    '<div class="meta"><span class="due">' + escapeHtml(dueText) + "</span>" + metaParts.map(part => "<span>" + part + "</span>").join("") + "</div></div>" +
-    thumbnail + "</button>";
+  container.innerHTML = '<h2 style="margin:0 0 8px">Needs you <span class="count">' + items.length + "</span></h2>" + items.map((item, index) => {
+    const record = item.record;
+    // Only the first item carries the screen's one lit button.
+    const buttonClass = index === 0 ? "primary small-button" : "small-button";
+    return '<div class="needs-item' + (index === 0 ? " first" : "") + '">' +
+      '<div class="tile ' + item.kind + (index === 0 ? "" : " quiet") + '">' + item.icon + "</div>" +
+      '<div style="min-width:0"><div class="title-line">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
+      '<div class="meta">' + escapeHtml(item.reason) + (record.createdAt ? ' · added <span class="mono">' + escapeHtml(addedWhen(record.createdAt)) + "</span>" : "") + "</div></div>" +
+      '<button type="button" class="' + buttonClass + '" data-needs-action="' + item.action + '" data-needs-id="' + escapeHtml(record.id) + '">' + escapeHtml(item.actionLabel) + "</button></div>";
+  }).join("");
+  container.querySelectorAll("[data-needs-action]").forEach(button => button.addEventListener("click", () => {
+    const record = applicationState.returnRecords.find(existing => existing.id === button.dataset.needsId);
+    if (!record) return;
+    if (button.dataset.needsAction === "edit") openAddSheet(record); else openDetail(record.id);
+  }));
+}
+
+/** One 64px row in the list: tile, item and store, then the date on the right. */
+function rowHtml(record) {
+  let rowClass = "";
+  let tileHtml = '<div class="tile">' + ICONS.parcel + "</div>";
+  let endHtml = "";
+  let detailParts = [record.storeName || "Store not set"];
+  if (record.status === STATUS.toReturn) {
+    if (isLate(record)) rowClass = "fault"; else if (isUrgent(record)) rowClass = "caution";
+    // A saved code makes the tile solid: this return is ready for the store.
+    if (hasCode(record)) tileHtml = '<div class="tile solid">' + ICONS.code + "</div>";
+    detailParts.push(record.dropOffPlace || "anywhere");
+    if (record.assignedTo) detailParts.push(displayPerson(record.assignedTo) + (record.assignedTo === applicationState.personName ? " are" : " is") + " taking it");
+    endHtml = record.deadlineDate ? '<div class="mono">' + escapeHtml(shortDate(record.deadlineDate)) + '</div><div class="meta">' + escapeHtml(deadlineInWords(record.deadlineDate).replace(" left", "")) + "</div>" : '<div class="meta">No deadline</div>';
+  } else if (record.status === STATUS.returned) {
+    if (isRefundLate(record)) rowClass = "caution";
+    tileHtml = '<div class="tile ' + (isRefundLate(record) ? "caution quiet" : "done") + '">' + ICONS.money + "</div>";
+    detailParts = [isRefundLate(record) ? "Refund late, check the card" : "Returned " + shortDate(record.returnedOn)];
+    endHtml = record.refundAmount ? '<div class="mono">' + escapeHtml(formatMoney(record.refundAmount)) + "</div>" : "";
+  } else {
+    tileHtml = '<div class="tile done">' + ICONS.check + "</div>";
+    detailParts = [record.status === STATUS.refunded ? "Refunded " + shortDate(record.refundedOn) : "Kept it"];
+    endHtml = record.refundAmount && record.status === STATUS.refunded ? '<div class="mono">' + escapeHtml(formatMoney(record.refundAmount)) + "</div>" : "";
+  }
+  return '<button type="button" class="row ' + rowClass + '" data-return-id="' + escapeHtml(record.id) + '">' + tileHtml +
+    '<div style="min-width:0"><div class="title-line">' + escapeHtml(record.itemName || "Unnamed item") + '</div><div class="meta">' + detailParts.map(escapeHtml).join(" · ") + "</div></div>" +
+    '<div class="row-end">' + endHtml + "</div></button>";
 }
 
 /** Redraws whatever is on screen after new data or a picture arrives. */
@@ -459,7 +556,8 @@ function closeSheets(options) {
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   renderHome();
 }
-document.querySelectorAll("[data-close-sheet]").forEach(button => button.addEventListener("click", () => closeSheets()));
+// Every back arrow and Close button closes the open screen and returns Home.
+document.addEventListener("click", event => { if (event.target.closest("[data-close-sheet]")) closeSheets(); });
 // Android's back button closes an open sheet instead of leaving the app.
 window.addEventListener("popstate", () => { if ([...document.querySelectorAll(".sheet")].some(sheet => !sheet.hidden)) closeSheets({ fromBackButton: true }); });
 function openSheetWithBackButton(sheetId) {
@@ -550,6 +648,7 @@ function openAddSheet(existingRecord) {
   draft.duplicateAcknowledged = false;
   draft.pendingImage = null;
   elementById("add-sheet-title").textContent = isEditing ? "Edit return" : "Add a return";
+  elementById("add-sheet-crumb").textContent = isEditing ? "Edit return" : "Add a return";
   elementById("save-return-button").textContent = isEditing ? "Save changes" : "Save return";
   elementById("item-name-input").value = draft.itemName;
   elementById("order-number-input").value = draft.orderNumber || "";
@@ -800,18 +899,18 @@ function googleCalendarLink(record) {
 function renderDetail() {
   const record = applicationState.returnRecords.find(existing => existing.id === applicationState.openDetailId);
   if (!record) { closeSheets(); return; }
-  elementById("detail-store").textContent = record.storeName || "Store not set";
+  elementById("detail-store").textContent = record.storeName ? record.storeName + " return" : "Details";
   elementById("detail-item").textContent = record.itemName;
   const statusLine = elementById("detail-status");
-  statusLine.className = "status-line";
+  statusLine.className = "chip " + (record.status === STATUS.toReturn ? (isLate(record) ? "fault" : isUrgent(record) ? "caution" : "returns") : (isRefundLate(record) ? "caution" : "done"));
   if (record.status === STATUS.toReturn) statusLine.textContent = deadlineInWords(record.deadlineDate) + ", return by " + friendlyDate(record.deadlineDate) + (record.deadlineIsEstimate ? " (estimated)" : "");
   else if (record.status === STATUS.returned) statusLine.textContent = "Returned " + friendlyDate(record.returnedOn) + (record.returnedBy ? " by " + displayPerson(record.returnedBy).replace(/^You$/, "you") : "") + ". Waiting for the refund.";
-  else if (record.status === STATUS.refunded) { statusLine.textContent = "Refunded " + (record.refundedOn ? friendlyDate(record.refundedOn) : ""); statusLine.classList.add("good"); }
+  else if (record.status === STATUS.refunded) { statusLine.textContent = "Refunded " + (record.refundedOn ? friendlyDate(record.refundedOn) : ""); }
   else statusLine.textContent = "Decided to keep it";
 
   const picture = record.status === STATUS.toReturn ? codePictureHtml(record, "large") : "";
   elementById("detail-code").innerHTML = picture ? '<div class="code-panel">' + picture + "</div>"
-    : (record.status === STATUS.toReturn ? '<div class="warning">No code yet. Start the return in the store\'s app, screenshot the code, then tap Edit and add it.</div>' : "");
+    : (record.status === STATUS.toReturn ? '<div class="note"><b>No code yet.</b> Start the return in the store\'s app, screenshot the code, then tap Edit and add it.</div>' : "");
 
   const facts = [
     ["Drop off at", record.dropOffPlace],
@@ -822,17 +921,18 @@ function renderDetail() {
     ["Reminder", record.calendarEventDate ? "On the Family calendar, " + friendlyDate(record.calendarEventDate) : ""],
     ["Notes", record.notes]
   ].filter(([, value]) => value);
-  elementById("detail-facts").innerHTML = facts.map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("");
+  const monoFacts = ["Order number", "Refund"];
+  elementById("detail-facts").innerHTML = facts.map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd" + (monoFacts.includes(label) ? ' class="mono"' : "") + ">" + escapeHtml(value) + "</dd>").join("");
   elementById("detail-bring").innerHTML = (record.bringItems || []).map(item => "<li>Bring: " + escapeHtml(item) + "</li>").join("");
 
   const actions = [];
   if (record.status === STATUS.toReturn) {
-    actions.push('<button type="button" class="green-button wide" data-action="mark-returned">Mark as returned</button>');
+    actions.push('<button type="button" class="primary wide" data-action="mark-returned">Mark as returned</button>');
     if (record.deadlineDate && !record.calendarEventId) actions.push('<a class="button wide" target="_blank" rel="noopener" href="' + escapeHtml(googleCalendarLink(record)) + '">Add reminder to Google Calendar</a>');
     actions.push('<button type="button" data-action="edit">Edit</button>');
     actions.push('<button type="button" data-action="keep">Keep it instead</button>');
   } else if (record.status === STATUS.returned) {
-    actions.push('<button type="button" class="green-button wide" data-action="mark-refunded">Refund arrived</button>');
+    actions.push('<button type="button" class="primary wide" data-action="mark-refunded">Refund arrived</button>');
     actions.push('<button type="button" data-action="add-receipt">' + (record.receiptImageFileId ? "Replace receipt photo" : "Add receipt photo") + "</button>");
     actions.push('<button type="button" data-action="undo-returned">Not returned yet</button>');
   } else {
@@ -921,17 +1021,17 @@ function renderStorePlacePicker() {
   const toReturn = groupReturns(applicationState.returnRecords).toReturn;
   const content = elementById("store-content");
   if (!toReturn.length) {
-    content.innerHTML = '<div class="sheet-head"><h1>Nothing to return</h1><button type="button" class="text-button" id="store-close-button">Close</button></div><p class="soft" style="margin-top:8px">Everything is done. Nice.</p>';
+    content.innerHTML = breadcrumbHtml("<b>At the store</b>", "store-close-button") + '<h1>Nothing to return</h1><div class="card done" style="display:flex;gap:16px;align-items:center"><div class="tile done" style="background:var(--done-mid);color:#16171a">' + ICONS.check + '</div><div class="title-line">Everything is done</div></div>';
     elementById("store-close-button").addEventListener("click", () => closeSheets());
     return;
   }
   const countsByPlace = {};
   toReturn.forEach(record => { const place = record.dropOffPlace || "Anywhere"; countsByPlace[place] = (countsByPlace[place] || 0) + 1; });
   const places = Object.entries(countsByPlace).sort((first, second) => second[1] - first[1]);
-  content.innerHTML = '<div class="sheet-head"><h1>Where are you?</h1><button type="button" class="text-button" id="store-close-button">Close</button></div>' +
-    '<p class="soft" style="margin-top:8px">Tap the place. Each code shows one at a time, big enough to scan.</p>' +
-    '<div class="place-list">' + places.map(([place, count]) => '<button type="button" data-place="' + escapeHtml(place) + '"><span>' + escapeHtml(place) + "</span><span>" + count + "</span></button>").join("") +
-    '<button type="button" data-place="__everything" style="background:#eceef0;color:#15181b"><span>Show me everything</span><span>' + toReturn.length + "</span></button></div>";
+  content.innerHTML = breadcrumbHtml("<b>At the store</b>", "store-close-button") +
+    '<div><h1>Where are you?</h1><p class="soft" style="margin-top:8px">Tap the place. Each code shows one at a time, big enough to scan.</p></div>' +
+    '<div class="place-list">' + places.map(([place, count]) => '<button type="button" data-place="' + escapeHtml(place) + '"><span class="tile solid">' + ICONS.pin + "</span><span>" + escapeHtml(place) + '</span><span class="mono">' + count + "</span></button>").join("") +
+    '<button type="button" class="primary" data-place="__everything"><span class="tile" style="background:none;color:inherit">' + ICONS.list + '</span><span>Show me everything</span><span class="mono">' + toReturn.length + "</span></button></div>";
   elementById("store-close-button").addEventListener("click", () => closeSheets());
   content.querySelectorAll("[data-place]").forEach(button => button.addEventListener("click", () => startStoreQueue(button.dataset.place)));
 }
@@ -954,15 +1054,20 @@ function renderStoreCard() {
   const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
   const fallbackText = record.orderNumber ? "Order " + record.orderNumber : "No code saved. Give the cashier the item and receipt.";
   const codeHtml = storeSession.showOriginal && hasOriginal ? originalScreenshotHtml(record) : (picture || '<div class="big-text">' + escapeHtml(fallbackText) + "</div>");
+  const placeText = storeSession.placeName !== "__everything" ? storeSession.placeName : "Everything";
+  const progressHtml = '<div class="progress" aria-hidden="true">' + storeSession.queueIds.map((recordId, index) => '<i class="' + (index < storeSession.position ? "passed" : index === storeSession.position ? "now" : "") + '"></i>').join("") + "</div>";
+  const deadlineChipClass = isLate(record) ? "fault" : isUrgent(record) ? "caution" : "returns";
   content.innerHTML =
-    '<div class="sheet-head"><span class="store-count">' + (storeSession.position + 1) + " of " + storeSession.queueIds.length + (storeSession.placeName !== "__everything" ? " at " + escapeHtml(storeSession.placeName) : "") + '</span><button type="button" class="text-button" id="store-exit-button">Finish</button></div>' +
-    '<p class="store-item">' + escapeHtml(record.itemName) + "</p>" +
-    '<p class="soft">' + escapeHtml(record.storeName || "") + (record.deadlineDate ? " · " + escapeHtml(deadlineInWords(record.deadlineDate)) : "") + "</p>" +
-    '<div class="code-panel">' + codeHtml + "</div>" +
-    (record.orderNumber && picture ? '<p class="store-order" style="margin-top:8px">' + escapeHtml(record.orderNumber) + "</p>" : "") +
-    ((record.bringItems || []).length ? '<ul class="bring">' + record.bringItems.map(item => "<li>" + escapeHtml(item) + "</li>").join("") + "</ul>" : "") +
-    (record.notes ? '<p style="margin-top:10px"><b>Note:</b> ' + escapeHtml(record.notes) + "</p>" : "") +
-    '<div class="store-buttons"><button type="button" id="store-skip-button">Skip</button><button type="button" class="green-button" id="store-done-button">Returned ✓</button></div>' +
+    breadcrumbHtml("<span>" + escapeHtml(placeText) + '</span><span aria-hidden="true">›</span><b class="mono">' + (storeSession.position + 1) + " of " + storeSession.queueIds.length + "</b>", "store-exit-button") +
+    progressHtml +
+    '<div><p class="store-item">' + escapeHtml(record.itemName) + "</p>" +
+    '<span class="chip ' + deadlineChipClass + '">' + escapeHtml(record.storeName || "Store not set") + (record.deadlineDate ? ' · <span class="mono">' + escapeHtml(deadlineInWords(record.deadlineDate).toLowerCase()) + "</span>" : "") + "</span></div>" +
+    '<div class="code-panel">' + (picture || (storeSession.showOriginal && hasOriginal) ? codeHtml
+      : (record.orderNumber ? '<p class="code-caption">No code saved. Give the cashier this order number.</p><p class="big-text">' + escapeHtml(record.orderNumber) + "</p>" : '<p class="big-text" style="font-family:var(--font-text)">No code saved. Give the cashier the item and receipt.</p>')) + "</div>" +
+    (record.orderNumber && picture ? '<p class="store-order">' + escapeHtml(record.orderNumber) + "</p>" : "") +
+    ((record.bringItems || []).length ? '<ul class="bring">' + record.bringItems.map(item => "<li>Bring: " + escapeHtml(item.charAt(0).toLowerCase() + item.slice(1)) + "</li>").join("") + "</ul>" : "") +
+    (record.notes ? '<div class="note"><b>Note.</b> ' + escapeHtml(record.notes) + "</div>" : "") +
+    '<div class="store-buttons"><button type="button" id="store-skip-button">Skip</button><button type="button" class="primary" id="store-done-button">' + ICONS.check.replace("<svg", '<svg width="20" height="20"') + "Returned</button></div>" +
     (hasOriginal && picture ? '<button type="button" class="text-button" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Code won't scan? Show the original screenshot") + "</button>" : "");
   elementById("store-exit-button").addEventListener("click", () => { storeSession.position = storeSession.queueIds.length; renderStoreSummary(); });
   elementById("store-skip-button").addEventListener("click", () => { storeSession.skippedIds.push(record.id); storeSession.position += 1; storeSession.showOriginal = false; renderStoreCard(); });
@@ -981,11 +1086,13 @@ function renderStoreSummary() {
   const content = elementById("store-content");
   const notDone = storeSession.queueIds.filter(recordId => !storeSession.returnedIds.includes(recordId));
   const namesOf = ids => ids.map(recordId => (applicationState.returnRecords.find(record => record.id === recordId) || {}).itemName).filter(Boolean);
-  content.innerHTML = '<div class="sheet-head"><h1>' + storeSession.returnedIds.length + " returned</h1></div>" +
-    (storeSession.returnedIds.length ? '<p style="margin-top:8px">' + namesOf(storeSession.returnedIds).map(escapeHtml).join(", ") + ". Both phones now show these as waiting for a refund.</p>" : "") +
+  content.innerHTML = breadcrumbHtml("<span>At the store</span><span aria-hidden=\"true\">›</span><b>Summary</b>", "store-summary-back-button") +
+    '<div class="card' + (storeSession.returnedIds.length ? " done" : "") + '"><div class="hero"><span class="hero-number">' + storeSession.returnedIds.length + '</span><span class="hero-unit">returned</span></div>' +
+    (storeSession.returnedIds.length ? '<p style="margin-top:8px">' + namesOf(storeSession.returnedIds).map(escapeHtml).join(", ") + ". Both phones now show these as waiting for a refund.</p>" : "") + "</div>" +
     (notDone.length ? '<div class="warning">Still to return: ' + namesOf(notDone).map(escapeHtml).join(", ") + ".</div>" : "") +
-    '<p class="soft" style="margin-top:16px">Got a paper receipt? Open the item from the list and add a photo of it.</p>' +
-    '<div class="store-buttons" style="grid-template-columns:minmax(0,1fr)"><button type="button" class="green-button" id="store-finish-button">Done</button></div>';
+    '<p class="soft">Got a paper receipt? Open the item from the list and add a photo of it.</p>' +
+    '<div class="store-buttons" style="grid-template-columns:minmax(0,1fr)"><button type="button" class="primary" id="store-finish-button">Done</button></div>';
+  elementById("store-summary-back-button").addEventListener("click", () => closeSheets());
   elementById("store-finish-button").addEventListener("click", () => closeSheets());
   storeSession.placeName = null;
   releaseScreenWakeLock();
@@ -1005,7 +1112,7 @@ function openSettings() {
   elementById("settings-facts").innerHTML = [
     ["This phone", applicationState.personName || "No name yet"],
     ["Connected", connection ? "Yes, to the Family Returns Sheet" : (applicationState.isShowingExamples ? "No, showing examples" : "No")],
-    ["Last update", applicationState.lastSyncedAt ? new Date(applicationState.lastSyncedAt).toLocaleString() : "Not yet"]
+    ["Last update", applicationState.lastSyncedAt ? new Date(applicationState.lastSyncedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not yet"]
   ].map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("");
   elementById("setup-steps").innerHTML = HELP_STEPS.map(step => "<li><div><h3>" + escapeHtml(step.title) + "</h3>" + step.text.map(line => "<p>" + escapeHtml(line) + "</p>").join("") + "</div></li>").join("");
   openSheetWithBackButton("setup-sheet");
