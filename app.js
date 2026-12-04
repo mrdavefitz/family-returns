@@ -482,6 +482,7 @@ function renderHome() {
   } else {
     // One section per person: this phone's person first. Inside, what's still to go back, then what's waiting for money.
     const open = [...toReturn, ...waitingForRefund];
+    placeColourByLabel = {};
     const owners = [...new Set([applicationState.personName, ...open.map(ownerOf)])].filter(owner => open.some(record => ownerOf(record) === owner));
     let html = "";
     owners.forEach(owner => {
@@ -539,6 +540,18 @@ function renderNeedsYou(isLoading) {
 }
 
 /**
+ * Each drop-off place gets its own colour (the same in both people's lists), so you can see at a glance that
+ * returns go to different places. Only calm colours: warm ones are kept for warnings.
+ */
+const PLACE_COLOUR_COUNT = 4;
+/** Colours are handed out in list order each time the list is drawn, so neighbouring places never share one. */
+let placeColourByLabel = {};
+function placeColourClass(placeLabel) {
+  if (!(placeLabel in placeColourByLabel)) placeColourByLabel[placeLabel] = Object.keys(placeColourByLabel).length % PLACE_COLOUR_COUNT;
+  return "place-" + placeColourByLabel[placeLabel];
+}
+
+/**
  * One person's returns, indented under their name and split by where each one goes back
  * (UPS Store, FedEx, Same store…), so one trip's returns sit together. Returns already handed in are last.
  */
@@ -550,7 +563,7 @@ function placeGroupsHtml(records) {
   const places = [];
   toReturn.forEach(record => { if (!places.includes(placeOf(record))) places.push(placeOf(record)); });
   // Places to take things back get a "Show codes" button: it opens the full-screen codes for just that group.
-  const groupHtml = (label, icon, groupRecords, canShowCodes) => '<div class="place-group"><h3 class="place-heading">' + icon + "<span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.length + "</span>" +
+  const groupHtml = (label, icon, groupRecords, canShowCodes) => '<div class="place-group ' + (canShowCodes ? placeColourClass(label) : "place-waiting") + '"><h3 class="place-heading"><span class="place-tile">' + icon + "</span><span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.length + "</span>" +
     (canShowCodes ? '<button type="button" class="show-codes" data-show-codes="' + escapeHtml(groupRecords.map(record => record.id).join(",")) + '" data-place-label="' + escapeHtml(label) + '">' + ICONS.code + " Show codes</button>" : "") + "</h3>" +
     '<div class="list">' + groupRecords.map(rowHtml).join("") + "</div></div>";
   let html = '<div class="person-groups">';
