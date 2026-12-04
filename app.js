@@ -512,11 +512,16 @@ function renderNeedsYou(isLoading) {
   const container = elementById("needs-you");
   if (isLoading) { container.innerHTML = ""; return; }
   const items = itemsThatNeedYou(applicationState.returnRecords);
+  // The bell at the top: a magenta count when something needs you, nothing extra when all is calm.
+  const badge = elementById("needs-you-badge");
+  badge.hidden = !items.length;
+  badge.textContent = String(items.length);
+  elementById("needs-you-button").setAttribute("aria-label", items.length ? "Needs you: " + plural(items.length, "item") : "Nothing needs you");
   if (!items.length) {
     container.innerHTML = '<div class="card done" style="display:flex;gap:16px;align-items:center"><div class="tile done" style="background:var(--done-mid);color:#16171a">' + ICONS.calm + '</div><div class="title-line">Nothing needs you</div></div>';
     return;
   }
-  container.innerHTML = '<h2 style="margin:0 0 8px">Needs you <span class="count">' + items.length + "</span></h2>" + items.map((item, index) => {
+  container.innerHTML = '<h1 style="margin:0 0 16px">Needs you</h1>' + items.map((item, index) => {
     const record = item.record;
     // Only the first item carries the screen's one lit button.
     const buttonClass = index === 0 ? "primary small-button" : "small-button";
@@ -1347,6 +1352,7 @@ window.addEventListener("hashchange", routeFromHash);
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(() => { /* works without it, just not offline */ });
 elementById("add-return-button").addEventListener("click", () => openAddSheet(null));
+elementById("needs-you-button").addEventListener("click", () => openSheetWithBackButton("needs-sheet"));
 
 start();
 })();

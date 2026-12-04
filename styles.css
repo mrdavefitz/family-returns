@@ -271,3 +271,10 @@ ol.setup p+p{margin-top:4px}
 .place-heading .count{margin-left:0}
 .show-codes{margin-left:auto;min-height:44px;padding:0 16px;border-radius:999px;background:var(--surface);box-shadow:var(--raised);color:var(--ink);font:500 13px/1 var(--font-text);display:inline-flex;align-items:center;gap:8px}
 .show-codes svg{width:16px;height:16px;color:var(--returns-deep)}
+
+/* ------------------------------------------------------------------ Top bar icons: Needs you, Add, Settings */
+.topbar-actions{display:flex;gap:8px;align-items:center}
+.needs-button{position:relative}
+.needs-button .badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:var(--attention-mid);color:#16171a;font:600 11px/20px var(--font-mono);text-align:center}
+.icon-button.accent{background:var(--returns-mid);color:#16171a}
+#home-hero + .install-banner,#home-hero + .banner{margin-top:16px}

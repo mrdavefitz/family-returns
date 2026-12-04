@@ -20,15 +20,16 @@
 <main class="band" id="home-view"><div class="wrap">
   <div class="topbar">
     <h1>Returns</h1>
-    <button class="icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
+    <div class="topbar-actions">
+      <button class="icon-button needs-button" id="needs-you-button" type="button" aria-label="Needs you"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20a2 2 0 0 0 4 0"/></svg><span class="badge" id="needs-you-badge" hidden></span></button>
+      <button class="icon-button accent" id="add-return-button" type="button" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></button>
+  <button class="icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
+    </div>
   </div>
   <!-- The hero: how many things are waiting to go back, and when the next one is due. -->
   <div class="card returns" id="home-hero">
     <div class="hero"><span class="hero-number" id="home-headline">–</span><span class="hero-unit" id="home-hero-unit">to return</span></div>
     <span class="chip on-tint" id="home-subline">Loading your returns</span>
-  </div>
-  <div class="big-actions">
-    <button class="accent" id="add-return-button" type="button">+ Add a return</button>
   </div>
   <div class="install-banner" id="install-banner" hidden>
     <span>Put Returns on your home screen.</span>
@@ -39,8 +40,6 @@
     <p id="example-banner-text">These are example returns. Nothing you do here is saved.</p>
     <button type="button" id="leave-examples-button">Leave examples</button>
   </div>
-  <!-- Needs you: returns missing a code, late, or with a slow refund. Newest first. -->
-  <section id="needs-you" aria-label="Needs you"></section>
   <div id="return-list"></div>
   <div class="sync-status" id="sync-status" role="status"></div>
 </div></main>
@@ -163,6 +162,12 @@
 <nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" id="email-back-button" aria-label="Back to the return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><span id="email-crumb-store">Return</span><span aria-hidden="true">›</span><b>Email</b></nav>
   <p class="soft" id="email-status">Opening the email</p>
   <iframe id="email-frame" class="email-frame" title="The return email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
+</div></div></section>
+
+<!-- Needs you: returns missing a code, late, or with a slow refund. Opened from the bell at the top. -->
+<section class="sheet" id="needs-sheet" hidden aria-label="Needs you"><div class="band"><div class="wrap">
+<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Needs you</b></nav>
+  <section id="needs-you" aria-label="Needs you"></section>
 </div></div></section>
 
 <section class="sheet store-sheet" id="store-sheet" hidden aria-label="In-store mode"><div class="band"><div class="wrap" id="store-content"></div></div></section>
