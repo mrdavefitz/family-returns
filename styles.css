@@ -301,3 +301,12 @@ ol.setup p+p{margin-top:4px}
 .place-group .list .row.returned-today .tile{background:var(--sunk);color:var(--muted)}
 .action-grid svg,.button svg{width:20px;height:20px;flex:none}
 .action-grid button,.action-grid .button{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+
+/* Alerts on this phone: the same choice shape as "Keep it a surprise", in the app's own violet. */
+.alerts-toggle .tile{background:var(--returns-tint);color:var(--returns-deep)}
+.alerts-toggle .tile svg{width:20px;height:20px}
+.alerts-toggle.on{background:var(--returns-tint)}
+.alerts-toggle.on .title-line{color:var(--returns-deep)}
+.alerts-toggle.on .tile{background:var(--returns-mid);color:#16171a}
+.alerts-toggle.on .switch{background:var(--returns-mid);color:#16171a}
+.alerts-toggle[disabled]{opacity:.55;cursor:default}

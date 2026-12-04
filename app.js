@@ -676,6 +676,7 @@ async function connectWith(connection) {
   showToast("Connected");
   if (!applicationState.personName) openPersonSheet(); else closeSheets();
   syncFromSheet();
+  shareAlertSettingsWithWorker().catch(() => {});
   return true;
 }
 elementById("connect-button").addEventListener("click", () => {
@@ -705,6 +706,7 @@ elementById("person-save-button").addEventListener("click", () => {
   if (!name) { elementById("person-name-input").focus(); return; }
   applicationState.personName = name;
   writeStorage(STORAGE_KEYS.personName, name);
+  updateAlertsAfterNameChange().catch(() => { /* tried again next time the app starts */ });
   closeSheets();
 });
 
@@ -1267,17 +1269,21 @@ function openSettings() {
     ["Last update", applicationState.lastSyncedAt ? new Date(applicationState.lastSyncedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not yet"]
   ].map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("");
   elementById("setup-steps").innerHTML = HELP_STEPS.map(step => "<li><div><h3>" + escapeHtml(step.title) + "</h3>" + step.text.map(line => "<p>" + escapeHtml(line) + "</p>").join("") + "</div></li>").join("");
+  renderAlertsToggle();
   openSheetWithBackButton("setup-sheet");
 }
 elementById("open-setup-button").addEventListener("click", openSettings);
 elementById("change-person-button").addEventListener("click", openPersonSheet);
 elementById("refresh-button").addEventListener("click", async () => { await syncFromSheet(); showToast(applicationState.syncProblem ? "Couldn't refresh" : "Up to date"); });
-elementById("disconnect-button").addEventListener("click", () => {
+elementById("disconnect-button").addEventListener("click", async () => {
+  // A disconnected phone shouldn't keep getting alerts for this household.
+  try { await turnOffAlerts(); } catch (error) { /* carry on disconnecting */ }
   writeStorage(STORAGE_KEYS.connection, null);
   writeStorage(STORAGE_KEYS.cachedReturns, null);
   applicationState.connection = null;
   applicationState.returnRecords = [];
   applicationState.hasLoadedOnce = false;
+  shareAlertSettingsWithWorker().catch(() => {});
   openSheet("connect-sheet");
 });
 
@@ -1341,6 +1347,112 @@ async function takeSharedPicture() {
   }
 }
 
+
+/* =========================================================================
+   Phone alerts
+   When "Alerts on this phone" is on, the Sheet pokes this phone whenever a return is added for this person
+   (not by them). The poke carries no words: the service worker wakes up, asks the Sheet what's new for this
+   person, and shows the notification. So the worker needs the connection and the name, which it can't read
+   from localStorage: they are copied into a cache entry it can read.
+   ========================================================================= */
+const ALERT_SETTINGS_CACHE_NAME = "family-returns-shared";
+const ALERT_SETTINGS_ADDRESS = "alert-settings";
+ICONS.bell = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 4h4"/></svg>';
+
+function phoneCanShowAlerts() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+
+async function currentPushSubscription() {
+  if (!phoneCanShowAlerts()) return null;
+  const registration = await navigator.serviceWorker.ready;
+  return registration.pushManager.getSubscription();
+}
+
+/** Copies what the service worker needs (the Sheet's address and key, and this phone's name) where it can read it. */
+async function shareAlertSettingsWithWorker() {
+  if (!("caches" in window)) return;
+  const connection = applicationState.connection;
+  const cache = await caches.open(ALERT_SETTINGS_CACHE_NAME);
+  if (!connection) { await cache.delete(ALERT_SETTINGS_ADDRESS); return; }
+  const settings = { scriptUrl: connection.scriptUrl, householdKey: connection.householdKey, person: applicationState.personName || "" };
+  await cache.put(ALERT_SETTINGS_ADDRESS, new Response(JSON.stringify(settings), { headers: { "Content-Type": "application/json" } }));
+}
+
+/** The public key arrives as URL-safe base64; the push manager wants bytes. */
+function webSafeTextToBytes(text) {
+  const base64 = text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4);
+  return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+}
+
+async function turnOnAlerts() {
+  if (!applicationState.connection) { showToast("Connect this phone to the Sheet first"); return; }
+  if (!applicationState.personName) { openPersonSheet(); return; }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") {
+    showToast("Notifications are blocked. Allow them for Returns in Android's app settings, then try again.");
+    return;
+  }
+  const keyResult = await callSheet("alertKey", {});
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: webSafeTextToBytes(keyResult.publicKey) });
+  await shareAlertSettingsWithWorker();
+  // The Sheet remembers this phone and sends a test alert straight away, so you can see that it works.
+  await callSheet("savePhoneForAlerts", { person: applicationState.personName, pushAddress: subscription.endpoint });
+  showToast("Alerts are on. A test alert is on its way.");
+}
+
+async function turnOffAlerts() {
+  const subscription = await currentPushSubscription();
+  if (!subscription) return;
+  try { await callSheet("removePhoneForAlerts", { pushAddress: subscription.endpoint }); } catch (error) { /* the Sheet forgets it on the next alert anyway */ }
+  await subscription.unsubscribe();
+  showToast("Alerts are off on this phone");
+}
+
+/** The name changed: tell the Sheet, so alerts follow the new name. */
+async function updateAlertsAfterNameChange() {
+  await shareAlertSettingsWithWorker();
+  const subscription = await currentPushSubscription();
+  if (subscription) await callSheet("savePhoneForAlerts", { person: applicationState.personName, pushAddress: subscription.endpoint });
+}
+
+async function renderAlertsToggle() {
+  const toggle = elementById("alerts-toggle");
+  const isOn = Boolean(await currentPushSubscription().catch(() => null)) && Notification.permission === "granted";
+  const person = applicationState.personName || "you";
+  toggle.classList.toggle("on", isOn);
+  toggle.setAttribute("aria-pressed", String(isOn));
+  toggle.disabled = !phoneCanShowAlerts() || applicationState.isShowingExamples;
+  elementById("alerts-toggle-state").textContent = isOn ? "On" : "Off";
+  elementById("alerts-toggle-hint").textContent = !phoneCanShowAlerts()
+    ? "This browser can't show alerts. Install Returns from Chrome."
+    : isOn
+      ? "You'll get a notification when a return is added for " + person + "."
+      : "Get a notification when a return is added for " + person + ".";
+}
+
+// An alert was tapped while the app was already open: show that return.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", event => {
+    const recordId = event.data && event.data.openReturn;
+    if (recordId && applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId);
+    else if (recordId) syncFromSheet().then(() => { if (applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId); });
+  });
+}
+
+elementById("alerts-toggle-icon").innerHTML = ICONS.bell;
+elementById("alerts-toggle").addEventListener("click", async () => {
+  const toggle = elementById("alerts-toggle");
+  toggle.disabled = true;
+  try {
+    if (toggle.classList.contains("on")) await turnOffAlerts(); else await turnOnAlerts();
+  } catch (error) {
+    showToast("Couldn't change alerts: " + (error.message || error));
+  }
+  await renderAlertsToggle();
+});
+
 /* =========================================================================
    Start-up and routes
    #add, #store and #settings open straight to that screen (for shortcuts).
@@ -1352,6 +1464,12 @@ function routeFromHash() {
   else if (route === "add") openAddSheet(null);
   else if (route === "store") openStoreMode();
   else if (route === "settings") openSettings();
+  // Tapping an alert opens the app on that return.
+  else if (route.startsWith("return=")) {
+    const recordId = decodeURIComponent(route.slice("return=".length));
+    history.replaceState(null, "", location.pathname + location.search);
+    if (applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId);
+  }
 }
 
 function start() {
@@ -1366,6 +1484,8 @@ function start() {
   if (!applicationState.personName) openPersonSheet();
 
   syncFromSheet().then(routeFromHash);
+  // Keep the service worker's copy of the connection and name current, so alerts can be shown.
+  shareAlertSettingsWithWorker().catch(() => {});
   preloadPicturesForOpenReturns();
 }
 

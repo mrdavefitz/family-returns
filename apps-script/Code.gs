@@ -138,17 +138,33 @@ function handleRequest(request) {
     switch (request.action) {
       // Surprises are left out for everyone except the person they belong to, so they never reach the other phone.
       case "list": return jsonResponse({ ok: true, returns: readAllReturns().filter(record => isVisibleTo(record, request.person)) });
-      case "save": return jsonResponse({ ok: true, savedReturn: saveReturn(request.returnRecord) });
+      case "save": {
+        const isNewReturn = Boolean(request.returnRecord && request.returnRecord.id) && !findRowNumber(returnsSheet(), request.returnRecord.id);
+        const savedReturn = saveReturn(request.returnRecord);
+        // A new return: tell the person it's for straight away (see PhoneAlerts.gs).
+        if (isNewReturn) sendAlertsWithoutFailing();
+        return jsonResponse({ ok: true, savedReturn: savedReturn });
+      }
       case "delete": deleteReturn(request.id); return jsonResponse({ ok: true });
       case "uploadImage": return jsonResponse({ ok: true, fileId: savePicture(request.dataUrl, request.fileName) });
       case "image": return jsonResponse({ ok: true, dataUrl: readPicture(request.fileId) });
       case "importFromEmail": return jsonResponse({ ok: true, ...importFromEmail(request.returnRecord) });
       case "emailCopy": return jsonResponse({ ok: true, html: readEmailCopy(request.fileId) });
+      // Phone alerts (PhoneAlerts.gs): the public signing key, signing a phone up or off, and what's new for a person.
+      case "alertKey": return jsonResponse({ ok: true, publicKey: alertPublicKeyText() });
+      case "savePhoneForAlerts": savePhoneForAlerts(request.person, request.pushAddress); sendTestAlert(request.pushAddress); return jsonResponse({ ok: true });
+      case "removePhoneForAlerts": removePhoneForAlerts(request.pushAddress); return jsonResponse({ ok: true });
+      case "recentAlerts": return jsonResponse({ ok: true, alerts: recentAlertsFor(request.person, request.pushAddress) });
       default: return jsonResponse({ ok: false, error: "unknown_action" });
     }
   } catch (error) {
     return jsonResponse({ ok: false, error: String(error && error.message ? error.message : error) });
   }
+}
+
+/** Sends any new-return alerts; a problem with alerts must never stop a return from being saved. */
+function sendAlertsWithoutFailing() {
+  try { sendAlertsForNewReturns(); } catch (error) { console.error("Phone alerts failed: " + error); }
 }
 
 function jsonResponse(value) {
@@ -259,6 +275,7 @@ function importFromEmail(incoming) {
 
   if (!existing) {
     saveReturn(incoming);
+    sendAlertsWithoutFailing();
     return { result: "added", id: incoming.id };
   }
   const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "orderNumber", "refundAmount", "sourceEmailThreadId", "sourceEmailUrl", "ownedBy", "emailCopyFileId"];

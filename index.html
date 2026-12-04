@@ -176,6 +176,12 @@
 <nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Settings and help</b></nav>
   <h1>Settings and help</h1>
   <dl class="facts" id="settings-facts"></dl>
+  <!-- Phone alerts: a notification on this phone when a return is added for this person (see PhoneAlerts.gs). -->
+  <button type="button" class="surprise-toggle alerts-toggle" id="alerts-toggle" aria-pressed="false">
+    <span class="tile" id="alerts-toggle-icon"></span>
+    <span><span class="title-line">Alerts on this phone</span><span class="meta" id="alerts-toggle-hint"></span></span>
+    <span class="switch" aria-hidden="true"><span id="alerts-toggle-state">Off</span></span>
+  </button>
   <div class="action-grid">
     <button type="button" id="change-person-button">Change name</button>
     <button type="button" id="refresh-button">Refresh now</button>

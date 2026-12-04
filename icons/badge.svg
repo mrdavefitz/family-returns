@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="112 112 288 288">
+  <!-- The notification badge: the logo's shape in white on transparent (Android tints it). -->
+  <mask id="holes"><rect x="0" y="0" width="512" height="512" fill="#fff"/>
+    <g fill="#000"><rect x="158" y="158" width="56" height="56" rx="10"/><rect x="298" y="158" width="56" height="56" rx="10"/><rect x="158" y="298" width="56" height="56" rx="10"/></g>
+  </mask>
+  <g fill="#fff" mask="url(#holes)"><rect x="132" y="132" width="108" height="108" rx="22"/><rect x="272" y="132" width="108" height="108" rx="22"/><rect x="132" y="272" width="108" height="108" rx="22"/></g>
+  <g fill="#fff"><rect x="172" y="172" width="28" height="28" rx="6"/><rect x="312" y="172" width="28" height="28" rx="6"/><rect x="172" y="312" width="28" height="28" rx="6"/></g>
+  <path d="M366 296 H320 a32 32 0 0 0 0 64 H346" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M352 266 L388 296 L352 326 Z" fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>
+</svg>
