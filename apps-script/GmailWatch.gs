@@ -44,6 +44,12 @@ function startWatchingGmail() {
   Logger.log("Watching Gmail for returns every " + MINUTES_BETWEEN_CHECKS + " minutes.");
 }
 
+/** Reads the last 3 days of return emails again, for example after the reading rules improve. Nothing is duplicated. */
+function recheckRecentEmails() {
+  PropertiesService.getScriptProperties().deleteProperty(HANDLED_MESSAGES_PROPERTY);
+  checkGmailForReturns();
+}
+
 /** Turns the check off. */
 function stopWatchingGmail() {
   ScriptApp.getProjectTriggers()
@@ -104,8 +110,8 @@ function returnFromMessage(message, threadId, messageIndex) {
   const emailDate = new Date(Number(message.internalDate));
   const storeName = storeFromSender(headers.from || "");
 
-  const itemName = itemNameFrom(subject, text);
-  if (!itemName) return null;
+  // If the item can't be found, still add the return under the store's name, so nothing is ever missed quietly.
+  const itemName = itemNameFrom(subject, text) || "Return from " + storeName + " (check the email)";
   const deadline = deadlineFrom(text, emailDate);
   const qrCodeAddress = html ? qrCodeImageAddress(html) : "";
   const now = Date.now();
@@ -166,6 +172,8 @@ function htmlToText(html) {
     .replace(/<br\s*\/?>|<\/(p|div|tr|td|li|h\d|table)>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, (whole, number) => (Number(number) < 0x2000 ? String.fromCharCode(Number(number)) : " "))
+    .replace(/&[a-z]+;/gi, " ")
     .replace(/[ \t]+/g, " ")
     .replace(/\s*\n\s*/g, "\n")
     .trim();
@@ -181,10 +189,25 @@ function storeFromSender(fromHeader) {
   return displayName || domain;
 }
 
-/** "Return request confirmed for HOBBYWING QUICRUN..." gives the item; the full name is looked up in the body. */
+/**
+ * The item's name, from the subject ("Return request confirmed for HOBBYWING QUICRUN...") or, when the subject
+ * doesn't name it ("Drop off your return at FedEx by Sun, Jan 3"), from the body.
+ */
 function itemNameFrom(subject, text) {
   const subjectMatch = /\b(?:for|of)\s+["“]?(.+?)["”]?\s*$/i.exec(subject);
-  let itemName = subjectMatch ? subjectMatch[1] : "";
+  let itemName = subjectMatch && !/\b(by|at)\b.*\d/.test(subjectMatch[1]) ? subjectMatch[1] : "";
+  if (!itemName) {
+    const bodyPatterns = [
+      /return (?:initiated|started|requested|created)\s*:?\s*\[([^\]\n]+)\]/i,  // Walmart: "Return Initiated: [KingCamp ...]"
+      /\b\d+ items? to return\s*\n(?:return by[^\n]*\n)?([^\n]+)/i,                // Walmart: "1 item to return" then the item
+      /items? in your return(?: request)?\s*\n+(?:\s*\n)*([^\n(]+)/i,              // Amazon style
+      /(?:item|product)s?\s*(?:returned|to return|being returned)\s*:?\s*\n?([^\n]+)/i
+    ];
+    for (const pattern of bodyPatterns) {
+      const match = pattern.exec(text);
+      if (match && match[1].trim().length > 2) { itemName = match[1].trim(); break; }
+    }
+  }
   const shortened = itemName.replace(/(\.\.\.|…)$/, "").trim();
   if (shortened && shortened !== itemName) {
     // The subject was cut short: use the full line from the body that starts the same way.
@@ -193,6 +216,12 @@ function itemNameFrom(subject, text) {
   }
   // Stores often cut long names short in the body too, so drop any trailing "..." left over.
   itemName = itemName.replace(/\s*\(\s*https?:\/\/\S*\s*\)\s*/g, " ").replace(/\s*(\.\.\.|…)\s*$/, "").trim();
+  // Store listings are long ("KingCamp Double Self-Inflating Sleeping Pad - 7.5 R-Value Pro 3D Air Mattress, ...").
+  // Keep the part before the first " - ", comma or bracket when the whole name is too long for a phone row.
+  if (itemName.length > 60) {
+    const firstPart = itemName.split(/\s[-–|]\s|,|\(/)[0].trim();
+    itemName = firstPart.length >= 8 ? firstPart : itemName;
+  }
   if (itemName.length > 80) itemName = itemName.slice(0, 80).replace(/\s+\S*$/, "");
   if (itemName && itemName === itemName.toUpperCase()) itemName = toTitleCase(itemName);
   return itemName;
@@ -210,9 +239,10 @@ function orderNumberFrom(text) {
   return general ? general[1] : "";
 }
 
-/** "Total estimated refund* $131.44" gives "131.44". */
+/** "Total estimated refund* $131.44" (Amazon) or "$129.29" just before a line about the refund (Walmart) gives the amount. */
 function refundAmountFrom(text) {
-  const match = /(?:total )?(?:estimated )?refund(?: total| amount)?\*?\s*:?\s*\$\s*([\d,]+\.\d{2})/i.exec(text);
+  const match = /(?:total )?(?:estimated )?refund(?: total| amount)?\*?\s*:?\s*\$\s*([\d,]+\.\d{2})/i.exec(text)
+    || /\$\s*([\d,]+\.\d{2})\s*\n[^\n]*\brefund\b/i.exec(text);
   return match ? match[1].replace(/,/g, "") : "";
 }
 
@@ -245,7 +275,8 @@ function dateFromMonthAndDay(monthAndDay, emailDate) {
 
 /** The drop-off place in the same words the phone app's chips use. */
 function dropOffPlaceFrom(text) {
-  const match = /drop\s*off\s*location\s*:?\s*\n?\s*([^\n]+)/i.exec(text) || /drop (?:it )?off at (?:any |a |the )?([^\n.,]+)/i.exec(text);
+  const match = /drop\s*off\s*location\s*:?\s*\n?\s*([^\n]+)/i.exec(text)
+    || /(?:drop off|bring|take)(?: your (?:item|return|package)| it| the item)? (?:to|at) (?:an? |any |the |eligible |nearest )*([^\n.,]+)/i.exec(text);
   if (!match) return "";
   const place = match[1].trim();
   const knownPlaces = [["UPS", "UPS Store"], ["Whole Foods", "Whole Foods"], ["Kohl", "Kohl's"], ["FedEx", "FedEx"], ["USPS", "USPS"],
@@ -256,13 +287,17 @@ function dropOffPlaceFrom(text) {
 
 /** The address of a QR code or barcode picture in the email, such as Amazon's return code. */
 function qrCodeImageAddress(html) {
-  const images = html.match(/<img\b[^>]*>/gi) || [];
-  for (const imageTag of images) {
-    const source = (/\ssrc="([^"]+)"/i.exec(imageTag) || [])[1] || "";
-    const altText = (/\salt="([^"]*)"/i.exec(imageTag) || [])[1] || "";
-    if (/qr|barcode|return.?code/i.test(source + " " + altText)) return source.replace(/&amp;/g, "&");
-  }
-  return "";
+  const images = (html.match(/<img\b[^>]*>/gi) || []).map(imageTag => ({
+    source: ((/\ssrc="([^"]+)"/i.exec(imageTag) || [])[1] || "").replace(/&amp;/g, "&"),
+    altText: (/\salt="([^"]*)"/i.exec(imageTag) || [])[1] || ""
+  }));
+  const looksLikeCode = /\bqr\b|qr.?code|barcode|return.?code/i;
+  // The picture's description is the surest sign (Walmart: alt="QR-code"; Amazon: "Click here for Return Code").
+  const byDescription = images.find(image => looksLikeCode.test(image.altText));
+  if (byDescription) return byDescription.source;
+  // Otherwise the file's own address, ignoring anything after "?" so tracking links don't count.
+  const byAddress = images.find(image => /qr|barcode/i.test(image.source.split("?")[0]));
+  return byAddress ? byAddress.source : "";
 }
 
 /** Downloads the code picture into the Family Returns pictures folder, so it still shows after the link expires. */
