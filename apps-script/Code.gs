@@ -21,6 +21,10 @@
 /** Where the phone app is hosted. The connect link points here. */
 const APP_ADDRESS = "https://mrdavefitz.github.io/family-returns/";
 
+/** Filled in when Claude creates the script for you; left empty here, setUp() stores them instead. */
+const SPREADSHEET_ID_IN_CODE = "";
+const HOUSEHOLD_KEY_IN_CODE = "";
+
 const RETURNS_SHEET_NAME = "Returns";
 const SETUP_SHEET_NAME = "Setup";
 const PICTURE_FOLDER_NAME = "Family Returns pictures";
@@ -46,7 +50,7 @@ const DATE_FIELDS = ["deadlineDate", "returnedOn", "refundedOn", "calendarEventD
 
 /** Creates the tabs, the picture folder and the household key. Safe to run again. */
 function setUp() {
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const spreadsheet = openFamilySpreadsheet();
   const properties = PropertiesService.getScriptProperties();
   properties.setProperty("SPREADSHEET_ID", spreadsheet.getId());
 
@@ -77,11 +81,11 @@ function setUp() {
 function showConnectLink() {
   const webAppAddress = ScriptApp.getService().getUrl();
   if (!webAppAddress) throw new Error("Deploy the web app first (Deploy > New deployment > Web app).");
-  const householdKey = PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
+  const householdKey = HOUSEHOLD_KEY_IN_CODE || PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
   const connectionText = Utilities.base64EncodeWebSafe(JSON.stringify({ scriptUrl: webAppAddress, householdKey: householdKey }));
   const connectLink = APP_ADDRESS + "#connect=" + connectionText;
 
-  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const spreadsheet = openFamilySpreadsheet();
   let setupSheet = spreadsheet.getSheetByName(SETUP_SHEET_NAME);
   if (!setupSheet) setupSheet = spreadsheet.insertSheet(SETUP_SHEET_NAME);
   setupSheet.clear();
@@ -111,7 +115,7 @@ function doPost(event) {
 
 function handleRequest(request) {
   try {
-    const householdKey = PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
+    const householdKey = HOUSEHOLD_KEY_IN_CODE || PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
     if (!householdKey || request.key !== householdKey) return jsonResponse({ ok: false, error: "wrong_key" });
 
     switch (request.action) {
@@ -135,10 +139,14 @@ function jsonResponse(value) {
 /* Reading and writing returns                                               */
 /* ------------------------------------------------------------------------- */
 
+/** The Sheet named in the code, or the one setUp() remembered, or the Sheet this script is attached to. */
+function openFamilySpreadsheet() {
+  const spreadsheetId = SPREADSHEET_ID_IN_CODE || PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
+  return spreadsheetId ? SpreadsheetApp.openById(spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();
+}
+
 function returnsSheet() {
-  const spreadsheetId = PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
-  const spreadsheet = spreadsheetId ? SpreadsheetApp.openById(spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = spreadsheet.getSheetByName(RETURNS_SHEET_NAME);
+  const sheet = openFamilySpreadsheet().getSheetByName(RETURNS_SHEET_NAME);
   if (!sheet) throw new Error("Run setUp first.");
   return sheet;
 }
@@ -234,14 +242,21 @@ function findRowNumber(sheet, returnId) {
 /* Pictures                                                                  */
 /* ------------------------------------------------------------------------- */
 
+/** The Drive folder for pictures, made the first time a picture is saved. */
 function pictureFolder() {
-  return DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty("PICTURE_FOLDER_ID"));
+  const properties = PropertiesService.getScriptProperties();
+  const folderId = properties.getProperty("PICTURE_FOLDER_ID");
+  if (folderId) return DriveApp.getFolderById(folderId);
+  const existingFolders = DriveApp.getFoldersByName(PICTURE_FOLDER_NAME);
+  const folder = existingFolders.hasNext() ? existingFolders.next() : DriveApp.createFolder(PICTURE_FOLDER_NAME);
+  properties.setProperty("PICTURE_FOLDER_ID", folder.getId());
+  return folder;
 }
 
 /** Only files inside the picture folder can be read or binned through the web app. */
 function pictureFile(fileId) {
   const file = DriveApp.getFileById(fileId);
-  const folderId = PropertiesService.getScriptProperties().getProperty("PICTURE_FOLDER_ID");
+  const folderId = pictureFolder().getId();
   const parents = file.getParents();
   while (parents.hasNext()) { if (parents.next().getId() === folderId) return file; }
   throw new Error("That file is not a Family Returns picture.");
