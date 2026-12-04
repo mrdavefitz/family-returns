@@ -108,6 +108,15 @@
       <input type="date" id="deadline-date-input" style="margin-top:8px">
       <p class="hint" id="deadline-hint"></p>
     </div>
+    <div class="field-block">
+      <span class="label">5. Whose return?</span>
+      <div class="chips" id="owner-chips"></div>
+      <button type="button" class="surprise-toggle" id="surprise-toggle" aria-pressed="false">
+        <span class="tile">GIFT</span>
+        <span><span class="title-line">Keep it a surprise</span><span class="meta" id="surprise-toggle-hint"></span></span>
+        <span class="switch" aria-hidden="true"><span id="surprise-toggle-state">Off</span></span>
+      </button>
+    </div>
     <details class="field-block" id="more-details">
       <summary class="label" style="cursor:pointer;min-height:44px">More details (optional)</summary>
       <div class="field-block">
@@ -141,6 +150,7 @@
   <div>
     <h1 id="detail-item"></h1>
     <span class="chip returns" id="detail-status"></span>
+    <div id="detail-surprise"></div>
   </div>
   <div id="detail-code"></div>
   <dl class="facts" id="detail-facts"></dl>
@@ -148,6 +158,12 @@
   <div class="action-grid" id="detail-actions"></div>
   <div class="warning" id="detail-confirm" hidden></div>
   <div id="detail-receipt"></div>
+</div></div></section>
+
+<section class="sheet" id="email-sheet" hidden aria-label="The return email"><div class="band"><div class="wrap">
+<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" id="email-back-button" aria-label="Back to the return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><span id="email-crumb-store">Return</span><span aria-hidden="true">›</span><b>Email</b></nav>
+  <p class="soft" id="email-status">Opening the email</p>
+  <iframe id="email-frame" class="email-frame" title="The return email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
 </div></div></section>
 
 <section class="sheet store-sheet" id="store-sheet" hidden aria-label="In-store mode"><div class="band"><div class="wrap" id="store-content"></div></div></section>

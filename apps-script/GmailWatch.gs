@@ -8,7 +8,9 @@
  * - Gmail is only ever READ. The script asks Google for read-only Gmail access (see appsscript.json), so it
  *   could not send, label, archive or delete mail even if it tried.
  * - It lives in the same Apps Script project as Code.gs, so it adds rows directly, with no key needed.
- * - Your wife's return emails reach it through a Gmail forwarding filter in her account (see SETUP.md).
+ * - The same file also runs in your wife's own Apps Script project, next to SendToFamilyReturns.gs, which sends
+ *   her returns to this Sheet through the web app (see SETUP.md). Her emails never pass through your Gmail.
+ * - Each return email is copied to the Drive folder "Family Returns emails", so both phones can open it.
  * - Nothing is ever duplicated: importFromEmail (in Code.gs) skips a return that is already on the list and only
  *   fills in empty cells, such as a missing QR code. The 6:40 PM daily Claude check uses the same ids
  *   ("gmail-" + the email thread id), so it skips these too, and still adds calendar reminders and refunds.
@@ -128,10 +130,10 @@ function returnFromMessage(message, threadId, messageIndex) {
     refundAmount: refundAmountFrom(text),
     bringItems: ["The item"],
     assignedTo: "",
-    notes: "Added from Gmail" + (qrCodeAddress ? " with the return code." : ". Open the store's app for the QR code, screenshot it, and share it to Returns."),
+    notes: "Added from Gmail with the return code.",
     codeFormat: "",
     codeText: "",
-    codeImageFileId: qrCodeAddress ? saveQrCodePicture(qrCodeAddress, message.id) : "",
+    codeImageFileId: "",
     codeCropFileId: "",
     receiptImageFileId: "",
     addedBy: "",
@@ -140,8 +142,38 @@ function returnFromMessage(message, threadId, messageIndex) {
     updatedBy: "Gmail watcher",
     importedFromGmail: true,
     sourceEmailThreadId: threadId,
-    sourceEmailUrl: "https://mail.google.com/mail/#all/" + threadId
+    sourceEmailUrl: "https://mail.google.com/mail/#all/" + threadId,
+    ownedBy: PERSON_WHOSE_GMAIL_THIS_IS,
+    isSurprise: false,
+    emailCopyFileId: "",
+    // Not cells: importFromEmail turns these into files (a copy of the email, and the code picture).
+    emailCopyHtml: emailCopyDocument(message),
+    codePictureAddress: qrCodeAddress
   };
+}
+
+/** The email's text, for searching it. */
+function emailText(message) {
+  const html = bodyOfType(message.payload, "text/html");
+  return html ? htmlToText(html) : bodyOfType(message.payload, "text/plain");
+}
+
+/**
+ * A copy of the email as a web page: who sent it, the subject and date, then the email as the store wrote it.
+ * Scripts and forms are removed. The phone app shows it in a locked-down frame.
+ */
+function emailCopyDocument(message) {
+  const headers = headersOf(message);
+  const escape = text => String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const html = bodyOfType(message.payload, "text/html");
+  const body = html
+    ? html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<\/?(form|iframe|object|embed)\b[^>]*>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "")
+    : "<pre style=\"white-space:pre-wrap;font:14px/1.5 sans-serif\">" + escape(bodyOfType(message.payload, "text/plain")) + "</pre>";
+  const sentOn = Utilities.formatDate(new Date(Number(message.internalDate)), Session.getScriptTimeZone(), "EEE d MMM yyyy, h:mm a");
+  return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank">'
+    + '<div style="font:14px/1.5 sans-serif;padding:12px 16px;border-bottom:1px solid #ddd;background:#f7f7f4">'
+    + "<div><b>" + escape(headers.subject) + "</b></div><div>From " + escape(headers.from) + "</div><div>" + escape(sentOn) + "</div></div>"
+    + body;
 }
 
 function headersOf(message) {
@@ -300,19 +332,3 @@ function qrCodeImageAddress(html) {
   return byAddress ? byAddress.source : "";
 }
 
-/** Downloads the code picture into the Family Returns pictures folder, so it still shows after the link expires. */
-function saveQrCodePicture(address, threadId) {
-  try {
-    const response = UrlFetchApp.fetch(address, { muteHttpExceptions: true, followRedirects: true });
-    if (response.getResponseCode() !== 200) return "";
-    const blob = response.getBlob();
-    const bytes = blob.getBytes();
-    // Storage services often label pictures "binary/octet-stream", so look at the first bytes instead.
-    const contentType = bytes[0] === -119 && bytes[1] === 80 ? "image/png" : (bytes[0] === -1 && bytes[1] === -40 ? "image/jpeg" : blob.getContentType());
-    if (!/^image\/(png|jpeg|webp)$/.test(contentType || "")) return "";
-    return savePicture("data:" + contentType + ";base64," + Utilities.base64Encode(bytes), "return-code-" + threadId + ".png");
-  } catch (error) {
-    Logger.log("Couldn't download the code picture: " + error);
-    return "";
-  }
-}

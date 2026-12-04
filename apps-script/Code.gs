@@ -33,6 +33,13 @@ const WEB_APP_ADDRESS_IN_CODE = "";
 const RETURNS_SHEET_NAME = "Returns";
 const SETUP_SHEET_NAME = "Setup";
 const PICTURE_FOLDER_NAME = "Family Returns pictures";
+const EMAIL_COPY_FOLDER_NAME = "Family Returns emails";
+
+/**
+ * Whose Gmail this script reads (a first name, the same one typed on that person's phone). Returns found in
+ * this Gmail are listed under this person. Left empty in the shared copy on GitHub; set in the live script.
+ */
+const PERSON_WHOSE_GMAIL_THIS_IS = "";
 
 /** Every column on the Returns tab, in order. The phone app and the daily Gmail check use the same names. */
 const RETURN_FIELDS = [
@@ -40,10 +47,11 @@ const RETURN_FIELDS = [
   "orderNumber", "refundAmount", "bringItems", "assignedTo", "notes",
   "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
-  "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate"
+  "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
+  "ownedBy", "isSurprise", "emailCopyFileId"
 ];
 /** Fields stored as true/false, numbers, or lists ("a | b | c") rather than plain text. */
-const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail"];
+const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise"];
 const NUMBER_FIELDS = ["createdAt", "updatedAt"];
 const LIST_FIELDS = ["bringItems"];
 const LIST_SEPARATOR = " | ";
@@ -128,12 +136,14 @@ function handleRequest(request) {
     if (!householdKey || request.key !== householdKey) return jsonResponse({ ok: false, error: "wrong_key" });
 
     switch (request.action) {
-      case "list": return jsonResponse({ ok: true, returns: readAllReturns() });
+      // Surprises are left out for everyone except the person they belong to, so they never reach the other phone.
+      case "list": return jsonResponse({ ok: true, returns: readAllReturns().filter(record => isVisibleTo(record, request.person)) });
       case "save": return jsonResponse({ ok: true, savedReturn: saveReturn(request.returnRecord) });
       case "delete": deleteReturn(request.id); return jsonResponse({ ok: true });
       case "uploadImage": return jsonResponse({ ok: true, fileId: savePicture(request.dataUrl, request.fileName) });
       case "image": return jsonResponse({ ok: true, dataUrl: readPicture(request.fileId) });
       case "importFromEmail": return jsonResponse({ ok: true, ...importFromEmail(request.returnRecord) });
+      case "emailCopy": return jsonResponse({ ok: true, html: readEmailCopy(request.fileId) });
       default: return jsonResponse({ ok: false, error: "unknown_action" });
     }
   } catch (error) {
@@ -179,6 +189,12 @@ function valueToCell(fieldName, value) {
   if (LIST_FIELDS.indexOf(fieldName) >= 0) return Array.isArray(value) ? value.join(LIST_SEPARATOR) : String(value);
   if (TRUE_FALSE_FIELDS.indexOf(fieldName) >= 0) return value ? "TRUE" : "FALSE";
   return String(value);
+}
+
+/** A surprise is only shown to the person it belongs to. Everything else is shown to both of you. */
+function isVisibleTo(record, personName) {
+  if (!record.isSurprise) return true;
+  return Boolean(personName) && String(record.ownedBy).toLowerCase() === String(personName).trim().toLowerCase();
 }
 
 function readAllReturns() {
@@ -229,30 +245,35 @@ function saveReturn(returnRecord) {
  */
 function importFromEmail(incoming) {
   if (!incoming || !incoming.id || !incoming.itemName) throw new Error("An imported return needs an id and an item name.");
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const existing = readAllReturns().find(record => isSameReturn(record, incoming));
-    if (!existing) {
-      lock.releaseLock();
-      saveReturn(incoming);
-      return { result: "added", id: incoming.id };
-    }
-    const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "orderNumber", "refundAmount", "sourceEmailThreadId", "sourceEmailUrl"];
-    const changes = {};
-    fillableFields.forEach(fieldName => { if (!existing[fieldName] && incoming[fieldName]) changes[fieldName] = incoming[fieldName]; });
-    // An exact date from the email replaces a guessed one.
-    if (existing.deadlineIsEstimate && incoming.deadlineDate && !incoming.deadlineIsEstimate) {
-      changes.deadlineDate = incoming.deadlineDate;
-      changes.deadlineIsEstimate = false;
-    }
-    if (!Object.keys(changes).length) return { result: "unchanged", id: existing.id };
-    lock.releaseLock();
-    saveReturn(Object.assign({}, existing, changes, { updatedAt: Date.now(), updatedBy: incoming.updatedBy || "Gmail" }));
-    return { result: "updated", id: existing.id, filled: Object.keys(changes) };
-  } finally {
-    try { lock.releaseLock(); } catch (error) { /* already released */ }
+  // The email itself and the address of its code picture travel with the return, but are saved as files, not cells.
+  const emailCopyHtml = incoming.emailCopyHtml || "";
+  const codePictureAddress = incoming.codePictureAddress || "";
+  delete incoming.emailCopyHtml;
+  delete incoming.codePictureAddress;
+
+  const existing = readAllReturns().find(record => isSameReturn(record, incoming));
+  // Files are only made when the row doesn't have them yet, so reading an email again never piles up copies.
+  if (!(existing && existing.emailCopyFileId) && emailCopyHtml) incoming.emailCopyFileId = saveEmailCopy(emailCopyHtml, "email-" + incoming.id + ".html");
+  if (!(existing && existing.codeImageFileId) && codePictureAddress) incoming.codeImageFileId = saveQrCodePicture(codePictureAddress, incoming.id);
+  if (!incoming.codeImageFileId && !existing) incoming.notes = "Added from Gmail. Open the store's app for the QR code, screenshot it, and share it to Returns.";
+
+  if (!existing) {
+    saveReturn(incoming);
+    return { result: "added", id: incoming.id };
   }
+  const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "orderNumber", "refundAmount", "sourceEmailThreadId", "sourceEmailUrl", "ownedBy", "emailCopyFileId"];
+  const changes = {};
+  fillableFields.forEach(fieldName => { if (!existing[fieldName] && incoming[fieldName]) changes[fieldName] = incoming[fieldName]; });
+  // An exact date from the email replaces a guessed one.
+  if (existing.deadlineIsEstimate && incoming.deadlineDate && !incoming.deadlineIsEstimate) {
+    changes.deadlineDate = incoming.deadlineDate;
+    changes.deadlineIsEstimate = false;
+  }
+  if (!Object.keys(changes).length) return { result: "unchanged", id: existing.id };
+  // Read the row again just before writing, so a change made on a phone a moment ago isn't undone.
+  const latest = readAllReturns().find(record => record.id === existing.id) || existing;
+  saveReturn(Object.assign({}, latest, changes, { updatedAt: Date.now(), updatedBy: incoming.updatedBy || "Gmail" }));
+  return { result: "updated", id: existing.id, filled: Object.keys(changes) };
 }
 
 /**
@@ -341,4 +362,75 @@ function savePicture(dataUrl, fileName) {
 function readPicture(fileId) {
   const blob = pictureFile(fileId).getBlob();
   return "data:" + blob.getContentType() + ";base64," + Utilities.base64Encode(blob.getBytes());
+}
+
+/** Downloads a code picture from an email into the pictures folder, so it still shows after the store's link expires. */
+function saveQrCodePicture(address, returnId) {
+  try {
+    const response = UrlFetchApp.fetch(address, { muteHttpExceptions: true, followRedirects: true });
+    if (response.getResponseCode() !== 200) return "";
+    const blob = response.getBlob();
+    const bytes = blob.getBytes();
+    // Storage services often label pictures "binary/octet-stream", so look at the first bytes instead.
+    const contentType = bytes[0] === -119 && bytes[1] === 80 ? "image/png" : (bytes[0] === -1 && bytes[1] === -40 ? "image/jpeg" : blob.getContentType());
+    if (!/^image\/(png|jpeg|webp)$/.test(contentType || "")) return "";
+    return savePicture("data:" + contentType + ";base64," + Utilities.base64Encode(bytes), "return-code-" + returnId + ".png");
+  } catch (error) {
+    Logger.log("Couldn't download the code picture: " + error);
+    return "";
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Copies of return emails                                                   */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * Each return email is copied into the Drive folder "Family Returns emails". The phone app shows the copy
+ * through this web app, so either of you can read it without signing in to the Gmail it came to.
+ */
+
+function emailCopyFolder() {
+  const properties = PropertiesService.getScriptProperties();
+  const folderId = properties.getProperty("EMAIL_COPY_FOLDER_ID");
+  if (folderId) return DriveApp.getFolderById(folderId);
+  const existingFolders = DriveApp.getFoldersByName(EMAIL_COPY_FOLDER_NAME);
+  const folder = existingFolders.hasNext() ? existingFolders.next() : DriveApp.createFolder(EMAIL_COPY_FOLDER_NAME);
+  properties.setProperty("EMAIL_COPY_FOLDER_ID", folder.getId());
+  return folder;
+}
+
+function saveEmailCopy(html, fileName) {
+  return emailCopyFolder().createFile(Utilities.newBlob(String(html), "text/html", fileName)).getId();
+}
+
+/** Only files inside the emails folder can be read through the web app. */
+function readEmailCopy(fileId) {
+  const file = DriveApp.getFileById(fileId);
+  const folderId = emailCopyFolder().getId();
+  const parents = file.getParents();
+  while (parents.hasNext()) { if (parents.next().getId() === folderId) return file.getBlob().getDataAsString("UTF-8"); }
+  throw new Error("That file is not a Family Returns email.");
+}
+
+/**
+ * One-time: copies the email behind every listed return that doesn't have a copy yet (returns added before
+ * copies were kept). Safe to run again.
+ */
+function saveCopiesOfListedEmails() {
+  readAllReturns().forEach(record => {
+    if (record.emailCopyFileId || !record.sourceEmailThreadId) return;
+    let thread;
+    try { thread = Gmail.Users.Threads.get("me", record.sourceEmailThreadId, { format: "full" }); }
+    catch (error) { Logger.log("Couldn't open the email for " + record.itemName + ": " + error); return; }
+    // The return's own message: named in its id, or the one whose order number matches, or the first one.
+    const messageIdFromReturnId = String(record.id).replace(/^gmail-/, "");
+    const message = thread.messages.find(candidate => candidate.id === messageIdFromReturnId)
+      || thread.messages.find(candidate => record.orderNumber && emailText(candidate).indexOf(record.orderNumber) >= 0 && RETURN_STARTED_SUBJECT.test(headersOf(candidate).subject || ""))
+      || thread.messages[0];
+    const fileId = saveEmailCopy(emailCopyDocument(message), "email-" + record.id + ".html");
+    const latest = readAllReturns().find(candidate => candidate.id === record.id);
+    saveReturn(Object.assign({}, latest, { emailCopyFileId: fileId, ownedBy: latest.ownedBy || PERSON_WHOSE_GMAIL_THIS_IS }));
+    Logger.log("Saved the email for " + record.itemName);
+  });
 }

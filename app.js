@@ -114,6 +114,25 @@ function displayPerson(name) {
   return name === applicationState.personName ? "You" : name;
 }
 
+/** Whose return this is. Older returns, from before each return had an owner, fall back to who added it. */
+function ownerOf(record) {
+  return record.ownedBy || record.addedBy || "";
+}
+/** Everyone the app knows about: this phone's person first, then anyone named on a return. */
+function knownPeople() {
+  const names = applicationState.returnRecords.flatMap(record => [ownerOf(record), record.assignedTo, record.returnedBy]);
+  return [...new Set([applicationState.personName, ...names].filter(Boolean))];
+}
+/** The other people, for "hidden from …" wording. */
+function otherPeopleText() {
+  const others = knownPeople().filter(name => name !== applicationState.personName);
+  return others.length ? others.join(" and ") : "the rest of the family";
+}
+/** The pill that marks a surprise everywhere it appears. Only its owner ever sees it, because the Sheet hides it from everyone else. */
+function surpriseChipHtml() {
+  return '<span class="chip surprise">' + ICONS.gift + " Surprise · hidden from " + escapeHtml(otherPeopleText()) + "</span>";
+}
+
 /* =========================================================================
    Talking to the family's Google Sheet
    ========================================================================= */
@@ -137,7 +156,8 @@ async function callSheet(action, payload) {
 async function syncFromSheet() {
   if (!applicationState.connection || applicationState.isShowingExamples) return;
   try {
-    const result = await callSheet("list", {});
+    // The phone says whose it is, so the Sheet can leave out the other person's surprises.
+    const result = await callSheet("list", { person: applicationState.personName });
     applicationState.returnRecords = result.returns.sort((first, second) => (second.createdAt || 0) - (first.createdAt || 0));
     applicationState.hasLoadedOnce = true;
     applicationState.lastSyncedAt = Date.now();
@@ -381,6 +401,8 @@ const ICONS = {
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
   list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>',
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>',
+  gift: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7S10.5 3.5 8 4s-1 3 4 3Zm0 0s1.5-3.5 4-3 1 3-4 3Z"/></svg>',
+  mail: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="m4 7 8 6 8-6"/></svg>',
   calm: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
 };
 
@@ -458,10 +480,19 @@ function renderHome() {
   if (applicationState.hasLoadedOnce && applicationState.returnRecords.length === 0 && !applicationState.isShowingExamples) {
     listContainer.innerHTML = '<div class="empty"><p class="title-line">Your list is empty</p><p class="soft">When you start a return in a store\'s app, take a screenshot of the code. Then share it to Returns from the screenshot preview, or tap <b>Add a return</b> and pick it.</p></div>';
   } else {
+    // One section per person: this phone's person first. Inside, what's still to go back, then what's waiting for money.
+    const open = [...toReturn, ...waitingForRefund];
+    const owners = [...new Set([applicationState.personName, ...open.map(ownerOf)])].filter(owner => open.some(record => ownerOf(record) === owner));
     let html = "";
-    if (toReturn.length) html += '<h2>To return</h2><div class="list">' + toReturn.map(rowHtml).join("") + "</div>";
-    html += '<h2>Waiting for a refund</h2><div class="list">' + (waitingForRefund.length ? waitingForRefund.map(rowHtml).join("")
-      : '<div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">None right now</div><div class="meta">Returned items show here until the money is back</div></div><div class="row-end mono soft">0</div></div>') + "</div>";
+    owners.forEach(owner => {
+      const records = open.filter(record => ownerOf(record) === owner);
+      const surpriseCount = records.filter(record => record.isSurprise).length;
+      const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
+      html += '<h2 class="person-heading"><span class="person-dot">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
+        ' <span class="count">' + records.length + "</span>" + (surpriseCount ? '<span class="chip surprise" style="margin:0 0 0 auto">' + ICONS.gift + " " + plural(surpriseCount, "surprise") + "</span>" : "") + "</h2>" +
+        '<div class="list">' + records.map(rowHtml).join("") + "</div>";
+    });
+    if (!owners.length) html += '<div class="list"><div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">Nothing to return</div><div class="meta">Returned items stay here until the money is back</div></div><div class="row-end mono soft">0</div></div></div>';
     if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"list\">" + finished.map(rowHtml).join("") + "</div></details>";
     listContainer.innerHTML = isLoading ? "" : html;
     listContainer.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
@@ -525,7 +556,8 @@ function rowHtml(record) {
     endHtml = record.refundAmount && record.status === STATUS.refunded ? '<div class="mono">' + escapeHtml(formatMoney(record.refundAmount)) + "</div>" : "";
   }
   return '<button type="button" class="row ' + rowClass + '" data-return-id="' + escapeHtml(record.id) + '">' + tileHtml +
-    '<div style="min-width:0"><div class="title-line">' + escapeHtml(record.itemName || "Unnamed item") + '</div><div class="meta">' + detailParts.map(escapeHtml).join(" · ") + "</div></div>" +
+    '<div style="min-width:0"><div class="title-line">' + escapeHtml(record.itemName || "Unnamed item") + '</div><div class="meta">' + detailParts.map(escapeHtml).join(" · ") + "</div>" +
+    (record.isSurprise ? '<span class="chip surprise">' + ICONS.gift + " Surprise</span>" : "") + "</div>" +
     '<div class="row-end">' + endHtml + "</div></button>";
 }
 
@@ -641,6 +673,7 @@ function openAddSheet(existingRecord) {
   applicationState.draft = isEditing ? { ...existingRecord, bringItems: [...(existingRecord.bringItems || [])] } : {
     id: newRecordId(), itemName: "", storeName: "", dropOffPlace: "", deadlineDate: addDaysToToday(30), deadlineIsEstimate: true,
     bringItems: ["The item"], assignedTo: "", orderNumber: "", refundAmount: "", notes: "", status: STATUS.toReturn,
+    ownedBy: applicationState.personName, isSurprise: false,
     codeFormat: "", codeText: "", codeImageFileId: "", codeCropFileId: ""
   };
   const draft = applicationState.draft;
@@ -690,7 +723,20 @@ function renderDraftChips() {
 
   elementById("bring-chips").innerHTML = chipRowHtml(BRING_CHOICES.map(name => ({ label: name, value: name })), draft.bringItems, "bring");
 
-  const people = [...new Set([applicationState.personName, ...applicationState.returnRecords.flatMap(record => [record.addedBy, record.assignedTo, record.returnedBy])].filter(Boolean))];
+  const people = knownPeople();
+  if (!draft.ownedBy) draft.ownedBy = applicationState.personName;
+  elementById("owner-chips").innerHTML = chipRowHtml(people.map(name => ({ label: name === applicationState.personName ? "Mine" : name + "'s", value: name })), [draft.ownedBy], "owner");
+  // Only your own return can be a surprise: hiding someone else's return would hide it from them.
+  const canBeSurprise = draft.ownedBy === applicationState.personName;
+  if (!canBeSurprise) draft.isSurprise = false;
+  const surpriseButton = elementById("surprise-toggle");
+  surpriseButton.hidden = !canBeSurprise;
+  surpriseButton.setAttribute("aria-pressed", String(Boolean(draft.isSurprise)));
+  surpriseButton.classList.toggle("on", Boolean(draft.isSurprise));
+  elementById("surprise-toggle-state").textContent = draft.isSurprise ? "On" : "Off";
+  elementById("surprise-toggle-hint").textContent = draft.isSurprise
+    ? "Only you will see this. It won't show on " + otherPeopleText() + "'s phone, in their store mode, or on the Family calendar."
+    : "Returning a gift? Turn this on and " + otherPeopleText() + " won't see it anywhere in the app.";
   const assigneeChoices = [{ label: "Either of us", value: "" }, ...people.map(name => ({ label: name === applicationState.personName ? "Me" : name, value: name }))];
   elementById("assignee-chips").innerHTML = chipRowHtml(assigneeChoices, [draft.assignedTo || ""], "assignee");
 }
@@ -717,10 +763,19 @@ elementById("add-form").addEventListener("click", event => {
     draft.bringItems = draft.bringItems.includes(value) ? draft.bringItems.filter(item => item !== value) : [...draft.bringItems, value];
   } else if (group === "assignee") {
     draft.assignedTo = value;
+  } else if (group === "owner") {
+    draft.ownedBy = value;
   }
   renderDraftChips();
   if (group === "store" && value === "__other") elementById("store-name-other-input").focus();
   if (group === "place" && value === "__other") elementById("drop-off-other-input").focus();
+});
+elementById("surprise-toggle").querySelector(".tile").innerHTML = ICONS.gift;
+elementById("surprise-toggle").addEventListener("click", () => {
+  applicationState.draft.isSurprise = !applicationState.draft.isSurprise;
+  // A surprise is nobody else's to take back.
+  if (applicationState.draft.isSurprise) applicationState.draft.assignedTo = applicationState.personName;
+  renderDraftChips();
 });
 elementById("store-name-other-input").addEventListener("input", event => { applicationState.draft.storeName = event.target.value.trim(); });
 elementById("drop-off-other-input").addEventListener("input", event => { applicationState.draft.dropOffPlace = event.target.value.trim(); });
@@ -857,7 +912,8 @@ const RETURN_FIELDS = [
   "orderNumber", "refundAmount", "bringItems", "assignedTo", "notes",
   "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
-  "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate"
+  "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
+  "ownedBy", "isSurprise", "emailCopyFileId"
 ];
 function cleanRecordForSaving(draft) {
   const record = {};
@@ -865,6 +921,7 @@ function cleanRecordForSaving(draft) {
   if (applicationState.isShowingExamples) { record.localImageUrl = draft.localImageUrl; record.localCropUrl = draft.localCropUrl; }
   if (!record.createdAt) record.createdAt = Date.now();
   if (!record.addedBy) record.addedBy = applicationState.personName;
+  if (!record.ownedBy) record.ownedBy = applicationState.personName;
   record.updatedAt = Date.now();
   record.updatedBy = applicationState.personName;
   return record;
@@ -907,18 +964,20 @@ function renderDetail() {
   else if (record.status === STATUS.returned) statusLine.textContent = "Returned " + friendlyDate(record.returnedOn) + (record.returnedBy ? " by " + displayPerson(record.returnedBy).replace(/^You$/, "you") : "") + ". Waiting for the refund.";
   else if (record.status === STATUS.refunded) { statusLine.textContent = "Refunded " + (record.refundedOn ? friendlyDate(record.refundedOn) : ""); }
   else statusLine.textContent = "Decided to keep it";
+  elementById("detail-surprise").innerHTML = record.isSurprise ? surpriseChipHtml() : "";
 
   const picture = record.status === STATUS.toReturn ? codePictureHtml(record, "large") : "";
   elementById("detail-code").innerHTML = picture ? '<div class="code-panel">' + picture + "</div>"
     : (record.status === STATUS.toReturn ? '<div class="note"><b>No code yet.</b> Start the return in the store\'s app, screenshot the code, then tap Edit and add it.</div>' : "");
 
   const facts = [
+    ["Whose", ownerOf(record) ? (ownerOf(record) === applicationState.personName ? "Yours" : ownerOf(record) + "'s") : ""],
     ["Drop off at", record.dropOffPlace],
     ["Order number", record.orderNumber],
     ["Refund", formatMoney(record.refundAmount)],
     ["Taking it", record.assignedTo ? displayPerson(record.assignedTo) : "Either of you"],
-    ["Added by", record.importedFromGmail ? "The daily Gmail check" : displayPerson(record.addedBy)],
-    ["Reminder", record.calendarEventDate ? "On the Family calendar, " + friendlyDate(record.calendarEventDate) : ""],
+    ["Added by", record.importedFromGmail ? "From " + (ownerOf(record) ? (ownerOf(record) === applicationState.personName ? "your" : ownerOf(record) + "'s") : "a") + " Gmail" : displayPerson(record.addedBy)],
+    ["Reminder", record.isSurprise ? "Not on the Family calendar, so it stays a surprise" : record.calendarEventDate ? "On the Family calendar, " + friendlyDate(record.calendarEventDate) : ""],
     ["Notes", record.notes]
   ].filter(([, value]) => value);
   const monoFacts = ["Order number", "Refund"];
@@ -939,7 +998,9 @@ function renderDetail() {
     actions.push('<button type="button" data-action="reopen">Put back on the list</button>');
     actions.push('<button type="button" data-action="edit">Edit</button>');
   }
-  if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) actions.push('<a class="button wide" target="_blank" rel="noopener" href="' + escapeHtml(record.sourceEmailUrl) + '">Open the email</a>');
+  // The saved copy opens on either phone. The Gmail link is only a fallback for returns from before copies were kept.
+  if (record.emailCopyFileId) actions.push('<button type="button" class="wide" data-action="open-email">' + ICONS.mail + " Open the email</button>");
+  else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) actions.push('<a class="button wide" target="_blank" rel="noopener" href="' + escapeHtml(record.sourceEmailUrl) + '">Open the email in Gmail</a>');
   actions.push('<button type="button" class="danger wide" data-action="delete">Delete</button>');
   elementById("detail-actions").innerHTML = actions.join("");
   elementById("detail-confirm").hidden = true;
@@ -968,6 +1029,33 @@ receiptInput.addEventListener("change", async () => {
   }
 });
 
+/* =========================================================================
+   The saved copy of a return email, shown inside the app
+   ========================================================================= */
+/**
+ * The copy lives in the Sheet owner's Drive and comes through the web app, so it opens on either phone
+ * without signing in to anyone's Gmail. It is shown in a frame that can't run scripts; links open in Chrome.
+ */
+async function openEmailCopy(record) {
+  elementById("email-crumb-store").textContent = record.storeName ? record.storeName + " return" : "Return";
+  const frame = elementById("email-frame");
+  const status = elementById("email-status");
+  frame.srcdoc = "";
+  frame.hidden = true;
+  status.hidden = false;
+  status.textContent = "Opening the email";
+  openSheet("email-sheet");
+  try {
+    const result = applicationState.isShowingExamples ? { html: "<p style='font:16px sans-serif;padding:16px'>Example email.</p>" } : await callSheet("emailCopy", { fileId: record.emailCopyFileId });
+    frame.srcdoc = result.html;
+    frame.hidden = false;
+    status.hidden = true;
+  } catch (error) {
+    status.textContent = "Couldn't open the email: " + error.message;
+  }
+}
+elementById("email-back-button").addEventListener("click", () => openSheet("detail-sheet"));
+
 elementById("detail-actions").addEventListener("click", async event => {
   const button = event.target.closest("[data-action]");
   if (!button) return;
@@ -982,6 +1070,7 @@ elementById("detail-actions").addEventListener("click", async event => {
     else if (action === "keep") { await updateRecord(recordId, { status: STATUS.kept }); showToast("Off the list"); }
     else if (action === "edit") { openAddSheet(record); }
     else if (action === "add-receipt") { receiptInput.click(); }
+    else if (action === "open-email") { openEmailCopy(record); }
     else if (action === "delete") {
       // Two taps to delete, so nothing disappears by accident.
       const confirmBox = elementById("detail-confirm");

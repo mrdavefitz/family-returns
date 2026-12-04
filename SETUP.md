@@ -43,29 +43,31 @@ The app's code is in https://github.com/mrdavefitz/family-returns . GitHub only 
 5. Test the Share menu: take a screenshot (**power + volume down**), tap **Share** in the preview, and pick **Returns**. The Add screen opens with the screenshot already in. If Returns isn't in the Share list yet, open the app once from its icon and try again.
 6. Check a real code: start a return in the Amazon app, screenshot the QR code, share it to Returns. It should say **QR code found** in green. Save it, then tap **I'm at the store** and check the big code shows.
 
-## Part 3. Your wife's phone (about 3 minutes)
+## Part 3. Your wife's phone (about 5 minutes)
 
-1. Text or email her the connect link from the Setup tab.
-2. She opens it in **Chrome**, types her first name, taps **Done**.
-3. **⋮** menu > **Install app**.
-4. She tries the screenshot > Share > Returns once.
+She doesn't need a Claude account, and she doesn't need access to Dave's Sheet or Drive: everything, including the copies of the return emails, comes through the app.
 
-She doesn't need a Google, Claude or any other account for the app itself.
+1. Dave texts her the connect link from the Setup tab (cell A2). Keep it private: it's the key to your list.
+2. She opens it in **Chrome**. Returns asks **Who uses this phone?** She types her first name, exactly as Dave set it up, and taps **Done**.
+3. **⋮** menu > **Install app**. A Returns icon appears.
+4. She tries it once: screenshot (**power + volume down**) > **Share** > **Returns**.
+5. Calendar: in **Google Calendar > ☰**, she ticks **Family**. If there is no Family calendar, Dave adds her to the Google family group (or shares the Family calendar with her).
+6. Surprises: when she adds or edits one of her returns, she can turn on **Keep it a surprise**. Dave won't see it on his phone, in store mode, or on the Family calendar.
 
-## Part 4. Your wife's return emails (her, on a computer, about 5 minutes, once)
+## Part 4. Your wife's return emails (her, on a computer, about 10 minutes, once)
 
-Every 5 minutes a script in the Sheet reads Dave's Gmail (read only) and adds any new return straight to the list, with the QR code when the email has one. For her returns to show up the same way, her Gmail forwards just the return emails to Dave. Gmail only lets you set this up on a computer.
+A small script in her own Google account reads her Gmail (read only) every 5 minutes and sends each new return to the family list, listed under her name. Her emails never go to Dave's inbox, so surprises stay surprises. Apps Script only works on a computer.
 
-1. On a computer, open **gmail.com** signed in as her. Click the **gear** (top right), then **See all settings**.
-2. Open the **Forwarding and POP/IMAP** tab. Click **Add a forwarding address**, type Dave's Gmail address, click **Next**, then **Proceed**, then **OK**.
-3. Dave gets an email from Google with a confirmation link. He clicks it. (Or he reads her the code in it, and she types it into the box on the same tab and clicks **Verify**.)
-4. Still on that tab, leave **Disable forwarding** selected, and scroll down and click **Save Changes**. This keeps all her other mail private.
-5. In the Gmail search box at the top, paste this, then press **Enter**:
-   `subject:(return OR "drop off" OR "drop-off") -subject:refund`
-6. Click the **Show search options** icon at the right end of the search box, then **Create filter**.
-7. Tick **Forward it to**, pick Dave's address, and click **Create filter**.
+1. Signed in as her, open **script.google.com** and click **New project**. Rename it (top left) to **Family Returns watcher**.
+2. Click the **gear** (Project Settings) and tick **Show "appsscript.json" manifest file in editor**.
+3. Back in the editor (**< >**), click **appsscript.json** and replace all its text with [apps-script-for-a-second-person/appsscript.json](apps-script-for-a-second-person/appsscript.json).
+4. Click **Code.gs** and replace all its text with [apps-script-for-a-second-person/SendToFamilyReturns.gs](apps-script-for-a-second-person/SendToFamilyReturns.gs).
+5. Click **+** next to Files > **Script**, name it **GmailWatch**, and paste in [apps-script/GmailWatch.gs](apps-script/GmailWatch.gs).
+6. In Code.gs, type her first name between the quotes of `PERSON_WHOSE_GMAIL_THIS_IS` (the same name as on her phone), and paste the connect link between the quotes of `CONNECT_LINK`. Press **Ctrl+S**.
+7. Click **GmailWatch.gs**, pick **startWatchingGmail** in the function list at the top, and click **Run**. Google asks for permission: **Review permissions**, pick her account, then **Advanced > Go to Family Returns watcher (unsafe)** (it says "unsafe" only because the script is her own and not published), then **Allow**. It asks to read her Gmail (read only), run on a timer, and connect to the web app.
+8. The log at the bottom says "Watching Gmail for returns every 5 minutes." Any return emails from the last 3 days show up on both phones under her name.
 
-That's it. From now on, a return she starts shows up on both phones within about 5 minutes. Only emails matching that search are forwarded, and the script ignores any that aren't a started return.
+To stop it, she runs **stopWatchingGmail** the same way.
 
 ## Reminders
 
@@ -78,6 +80,7 @@ That's it. From now on, a return she starts shows up on both phones within about
 | --- | --- |
 | "The connect link is out of date" | Someone re-ran setUp with a new key. Re-run **showConnectLink** and open the new link on both phones. |
 | "Not up to date" at the bottom of the list | No signal. The list shown is the last one this phone saw, and codes still show at the store. |
-| A return email didn't show up | In the Sheet's Apps Script, open **Executions** to see the last checks. Run **startWatchingGmail** again to restart them. |
+| A return email didn't show up | In the Sheet's Apps Script (or her Family Returns watcher, for her emails), open **Executions** to see the last checks. Run **startWatchingGmail** again to restart them. |
+| Her returns show up under "Not sorted yet" | The name in her script and on her phone differ. Make them the same. |
 | Changed the script code | **Deploy > Manage deployments**, edit (pencil), Version **New version**, **Deploy**. The link stays the same. |
 | Returns missing from the Share menu | Open the app once from its home-screen icon, then share again. |

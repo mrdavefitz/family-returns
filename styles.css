@@ -244,3 +244,21 @@ ol.setup p+p{margin-top:4px}
   button,.button,.row{transition:none}
   button:active,.button:active,.row:active{transform:none}
 }
+
+/* ------------------------------------------------------------------ Whose return, and surprises */
+/* Surprises use the info colours everywhere, so they never look like a deadline or a problem. */
+.chip.surprise{background:var(--info-tint);color:var(--info-deep)}
+.chip.surprise svg{width:14px;height:14px}
+.row .chip.surprise{margin-top:4px}
+.person-heading{margin-top:24px}
+.person-dot{width:24px;height:24px;border-radius:50%;display:inline-grid;place-items:center;background:var(--returns-mid);color:#16171a;font:600 12px/1 var(--font-display)}
+.surprise-toggle{all:unset;box-sizing:border-box;width:100%;margin-top:16px;min-height:64px;display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px;border-radius:16px;background:var(--surface);box-shadow:var(--raised);cursor:pointer;color:var(--ink);transition:var(--press)}
+.surprise-toggle:active{transform:scale(0.98)}
+.surprise-toggle .tile{background:var(--info-tint);color:var(--info-deep)}
+.surprise-toggle .title-line{display:block}
+.surprise-toggle .meta{display:block}
+.surprise-toggle.on{background:var(--info-tint)}
+.surprise-toggle.on .tile{background:var(--info-mid);color:#16171a}
+.surprise-toggle .switch{min-width:48px;padding:8px 12px;border-radius:999px;background:var(--sunk);box-shadow:var(--sunken);font:600 13px/1 var(--font-text);text-align:center}
+.surprise-toggle.on .switch{background:var(--info-mid);color:#16171a;box-shadow:var(--raised)}
+.email-frame{display:block;width:100%;height:calc(100vh - 140px);border:0;border-radius:16px;background:#fff;box-shadow:var(--raised);margin-top:16px}
