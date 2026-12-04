@@ -1,0 +1,57 @@
+# Setting up Family Returns
+
+About 15 minutes in total. Part 1 is on a computer, once. Parts 2 and 3 are on each phone.
+
+## Part 1. Make the shared Sheet (Dave, on a computer, about 8 minutes)
+
+1. Go to **sheets.new** while signed in as Dave. A blank spreadsheet opens.
+2. Click the title "Untitled spreadsheet" and rename it **Family Returns**.
+3. Menu **Extensions > Apps Script**. A code editor opens in a new tab.
+4. Delete the few lines already in `Code.gs`. Open
+   https://github.com/mrdavefitz/family-returns/blob/main/apps-script/Code.gs ,
+   click the **Copy raw file** button (two overlapping squares), and paste it into `Code.gs`.
+5. Click the **Save** icon (floppy disk).
+6. In the function list at the top (next to **Debug**) pick **setUp**, then click **Run**.
+   - Google asks for permission: **Review permissions**, choose your account.
+   - It warns "Google hasn't verified this app". That's normal for your own script: click **Advanced**, then **Go to Family Returns (unsafe)**, then **Allow**.
+   - The log at the bottom says "Setup done".
+7. Click **Deploy** (top right) **> New deployment**.
+   - Click the gear next to "Select type" and choose **Web app**.
+   - Description: `Family Returns`.
+   - Execute as: **Me**.
+   - Who has access: **Anyone**. (The household key still guards every request.)
+   - Click **Deploy**, then **Done**.
+8. Back in the function list pick **showConnectLink** and click **Run**.
+9. Go back to the Sheet tab. A new **Setup** tab holds the **connect link** in cell A2. This link is the key to your list, so only send it to your wife.
+
+## Part 2. Dave's phone (about 3 minutes)
+
+1. Get the connect link onto your phone: open the Sheet in the Google Sheets app and copy cell A2, or email it to yourself.
+2. Open the link in **Chrome**. Returns opens and asks **Who uses this phone?** Type **Dave**, tap **Done**.
+3. Install it: tap **Install** on the green bar, or Chrome's **⋮** menu > **Install app** (or **Add to Home screen**). A Returns icon appears.
+4. Long-press the icon. You'll see two shortcuts: **Add a return** and **I'm at the store**. Drag either to the home screen if you like.
+5. Test the Share menu: take a screenshot (**power + volume down**), tap **Share** in the preview, and pick **Returns**. The Add screen opens with the screenshot already in. If Returns isn't in the Share list yet, open the app once from its icon and try again.
+6. Check a real code: start a return in the Amazon app, screenshot the QR code, share it to Returns. It should say **QR code found** in green. Save it, then tap **I'm at the store** and check the big code shows.
+
+## Part 3. Your wife's phone (about 3 minutes)
+
+1. Text or email her the connect link from the Setup tab.
+2. She opens it in **Chrome**, types her first name, taps **Done**.
+3. **⋮** menu > **Install app**.
+4. She tries the screenshot > Share > Returns once.
+
+She doesn't need a Google, Claude or any other account for the app itself.
+
+## Reminders
+
+- The daily Gmail check puts each deadline on the **Family** Google Calendar, two days early, with a phone alert at 9 AM the day before.
+- On each phone open **Google Calendar > ☰** and make sure **Family** is ticked.
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| "The connect link is out of date" | Someone re-ran setUp with a new key. Re-run **showConnectLink** and open the new link on both phones. |
+| "Not up to date" at the bottom of the list | No signal. The list shown is the last one this phone saw, and codes still show at the store. |
+| Changed the script code | **Deploy > Manage deployments**, edit (pencil), Version **New version**, **Deploy**. The link stays the same. |
+| Returns missing from the Share menu | Open the app once from its home-screen icon, then share again. |

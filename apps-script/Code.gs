@@ -1,0 +1,260 @@
+/**
+ * Family Returns: the shared back end.
+ *
+ * This script lives inside the "Family Returns" Google Sheet (Extensions >
+ * Apps Script). It is published as a web app that the phone app talks to.
+ *
+ *   - Every return is one row on the "Returns" tab, one column per field.
+ *   - Code pictures and receipts are saved as files in the Drive folder
+ *     "Family Returns pictures".
+ *   - Every request must carry the household key. Anyone without it is refused.
+ *
+ * One-time setup (about five minutes, on a computer):
+ *   1. Paste this whole file into Code.gs and save.
+ *   2. Run the function "setUp" once and allow the permissions it asks for.
+ *   3. Deploy > New deployment > type "Web app".
+ *      Execute as: Me.  Who has access: Anyone.  Then Deploy.
+ *   4. Run the function "showConnectLink". It writes the phone link onto the
+ *      "Setup" tab of the Sheet. Open that link on each phone.
+ */
+
+/** Where the phone app is hosted. The connect link points here. */
+const APP_ADDRESS = "https://mrdavefitz.github.io/family-returns/";
+
+const RETURNS_SHEET_NAME = "Returns";
+const SETUP_SHEET_NAME = "Setup";
+const PICTURE_FOLDER_NAME = "Family Returns pictures";
+
+/** Every column on the Returns tab, in order. The phone app and the daily Gmail check use the same names. */
+const RETURN_FIELDS = [
+  "id", "status", "itemName", "storeName", "dropOffPlace", "deadlineDate", "deadlineIsEstimate",
+  "orderNumber", "refundAmount", "bringItems", "assignedTo", "notes",
+  "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
+  "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
+  "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate"
+];
+/** Fields stored as true/false, numbers, or lists ("a | b | c") rather than plain text. */
+const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail"];
+const NUMBER_FIELDS = ["createdAt", "updatedAt"];
+const LIST_FIELDS = ["bringItems"];
+const LIST_SEPARATOR = " | ";
+const DATE_FIELDS = ["deadlineDate", "returnedOn", "refundedOn", "calendarEventDate"];
+
+/* ------------------------------------------------------------------------- */
+/* One-time setup                                                            */
+/* ------------------------------------------------------------------------- */
+
+/** Creates the tabs, the picture folder and the household key. Safe to run again. */
+function setUp() {
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  const properties = PropertiesService.getScriptProperties();
+  properties.setProperty("SPREADSHEET_ID", spreadsheet.getId());
+
+  let returnsSheet = spreadsheet.getSheetByName(RETURNS_SHEET_NAME);
+  if (!returnsSheet) {
+    // A brand-new spreadsheet has one empty "Sheet1": reuse it rather than leaving it lying around.
+    const firstSheet = spreadsheet.getSheets()[0];
+    if (spreadsheet.getSheets().length === 1 && firstSheet.getLastRow() === 0) returnsSheet = firstSheet.setName(RETURNS_SHEET_NAME);
+    else returnsSheet = spreadsheet.insertSheet(RETURNS_SHEET_NAME);
+  }
+  // Plain text everywhere, so dates and order numbers are never reformatted by Sheets.
+  returnsSheet.getRange(1, 1, returnsSheet.getMaxRows(), RETURN_FIELDS.length).setNumberFormat("@");
+  returnsSheet.getRange(1, 1, 1, RETURN_FIELDS.length).setValues([RETURN_FIELDS]).setFontWeight("bold");
+  returnsSheet.setFrozenRows(1);
+
+  if (!properties.getProperty("PICTURE_FOLDER_ID")) {
+    const existingFolders = DriveApp.getFoldersByName(PICTURE_FOLDER_NAME);
+    const folder = existingFolders.hasNext() ? existingFolders.next() : DriveApp.createFolder(PICTURE_FOLDER_NAME);
+    properties.setProperty("PICTURE_FOLDER_ID", folder.getId());
+  }
+  if (!properties.getProperty("HOUSEHOLD_KEY")) {
+    properties.setProperty("HOUSEHOLD_KEY", Utilities.getUuid().replace(/-/g, ""));
+  }
+  Logger.log("Setup done. Now deploy as a web app, then run showConnectLink.");
+}
+
+/** Writes the link that connects a phone to this Sheet onto the Setup tab. Run after deploying. */
+function showConnectLink() {
+  const webAppAddress = ScriptApp.getService().getUrl();
+  if (!webAppAddress) throw new Error("Deploy the web app first (Deploy > New deployment > Web app).");
+  const householdKey = PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
+  const connectionText = Utilities.base64EncodeWebSafe(JSON.stringify({ scriptUrl: webAppAddress, householdKey: householdKey }));
+  const connectLink = APP_ADDRESS + "#connect=" + connectionText;
+
+  const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  let setupSheet = spreadsheet.getSheetByName(SETUP_SHEET_NAME);
+  if (!setupSheet) setupSheet = spreadsheet.insertSheet(SETUP_SHEET_NAME);
+  setupSheet.clear();
+  setupSheet.getRange("A1:A4").setValues([
+    ["Open this link on each phone in Chrome, then tap Install. Keep it private: it is the key to your list."],
+    [connectLink],
+    [""],
+    ["Web app address: " + webAppAddress]
+  ]);
+  setupSheet.setColumnWidth(1, 900);
+  Logger.log(connectLink);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Web app entry points                                                      */
+/* ------------------------------------------------------------------------- */
+
+function doGet(event) {
+  return handleRequest(event && event.parameter ? event.parameter : {});
+}
+
+function doPost(event) {
+  let body = {};
+  try { body = JSON.parse(event.postData.contents); } catch (error) { body = {}; }
+  return handleRequest(body);
+}
+
+function handleRequest(request) {
+  try {
+    const householdKey = PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
+    if (!householdKey || request.key !== householdKey) return jsonResponse({ ok: false, error: "wrong_key" });
+
+    switch (request.action) {
+      case "list": return jsonResponse({ ok: true, returns: readAllReturns() });
+      case "save": return jsonResponse({ ok: true, savedReturn: saveReturn(request.returnRecord) });
+      case "delete": deleteReturn(request.id); return jsonResponse({ ok: true });
+      case "uploadImage": return jsonResponse({ ok: true, fileId: savePicture(request.dataUrl, request.fileName) });
+      case "image": return jsonResponse({ ok: true, dataUrl: readPicture(request.fileId) });
+      default: return jsonResponse({ ok: false, error: "unknown_action" });
+    }
+  } catch (error) {
+    return jsonResponse({ ok: false, error: String(error && error.message ? error.message : error) });
+  }
+}
+
+function jsonResponse(value) {
+  return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Reading and writing returns                                               */
+/* ------------------------------------------------------------------------- */
+
+function returnsSheet() {
+  const spreadsheetId = PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
+  const spreadsheet = spreadsheetId ? SpreadsheetApp.openById(spreadsheetId) : SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = spreadsheet.getSheetByName(RETURNS_SHEET_NAME);
+  if (!sheet) throw new Error("Run setUp first.");
+  return sheet;
+}
+
+/** Turns one sheet cell into the value the phone app expects. */
+function cellToValue(fieldName, cellValue) {
+  if (cellValue instanceof Date) {
+    // Someone typed a date and Sheets converted it: turn it back into YYYY-MM-DD.
+    return Utilities.formatDate(cellValue, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  }
+  if (TRUE_FALSE_FIELDS.indexOf(fieldName) >= 0) return String(cellValue).toLowerCase() === "true";
+  if (NUMBER_FIELDS.indexOf(fieldName) >= 0) return Number(cellValue) || 0;
+  if (LIST_FIELDS.indexOf(fieldName) >= 0) return String(cellValue) ? String(cellValue).split(LIST_SEPARATOR) : [];
+  return cellValue === null || cellValue === undefined ? "" : String(cellValue);
+}
+
+/** Turns a value from the phone app into a sheet cell. */
+function valueToCell(fieldName, value) {
+  if (value === null || value === undefined) return "";
+  if (LIST_FIELDS.indexOf(fieldName) >= 0) return Array.isArray(value) ? value.join(LIST_SEPARATOR) : String(value);
+  if (TRUE_FALSE_FIELDS.indexOf(fieldName) >= 0) return value ? "TRUE" : "FALSE";
+  return String(value);
+}
+
+function readAllReturns() {
+  const sheet = returnsSheet();
+  const values = sheet.getDataRange().getValues();
+  const header = values[0];
+  const records = [];
+  for (let rowIndex = 1; rowIndex < values.length; rowIndex++) {
+    const row = values[rowIndex];
+    if (!row[0]) continue;
+    const record = {};
+    header.forEach((fieldName, columnIndex) => { if (fieldName) record[fieldName] = cellToValue(fieldName, row[columnIndex]); });
+    records.push(record);
+  }
+  return records;
+}
+
+/** Adds a return, or replaces the row with the same id. */
+function saveReturn(returnRecord) {
+  if (!returnRecord || !returnRecord.id) throw new Error("A return needs an id.");
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = returnsSheet();
+    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const rowValues = header.map(fieldName => valueToCell(fieldName, returnRecord[fieldName]));
+    const rowNumber = findRowNumber(sheet, returnRecord.id);
+    if (rowNumber) sheet.getRange(rowNumber, 1, 1, rowValues.length).setValues([rowValues]);
+    else {
+      sheet.appendRow(rowValues.map(() => ""));
+      const newRowNumber = sheet.getLastRow();
+      sheet.getRange(newRowNumber, 1, 1, rowValues.length).setNumberFormat("@").setValues([rowValues]);
+    }
+    return returnRecord;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Deletes a return's row and moves its pictures to the Drive bin. */
+function deleteReturn(returnId) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = returnsSheet();
+    const rowNumber = findRowNumber(sheet, returnId);
+    if (!rowNumber) return;
+    const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const row = sheet.getRange(rowNumber, 1, 1, header.length).getValues()[0];
+    ["codeImageFileId", "codeCropFileId", "receiptImageFileId"].forEach(fieldName => {
+      const fileId = row[header.indexOf(fieldName)];
+      if (fileId) { try { pictureFile(fileId).setTrashed(true); } catch (error) { /* already gone */ } }
+    });
+    sheet.deleteRow(rowNumber);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function findRowNumber(sheet, returnId) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let index = 0; index < ids.length; index++) {
+    if (String(ids[index][0]) === String(returnId)) return index + 2;
+  }
+  return 0;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Pictures                                                                  */
+/* ------------------------------------------------------------------------- */
+
+function pictureFolder() {
+  return DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty("PICTURE_FOLDER_ID"));
+}
+
+/** Only files inside the picture folder can be read or binned through the web app. */
+function pictureFile(fileId) {
+  const file = DriveApp.getFileById(fileId);
+  const folderId = PropertiesService.getScriptProperties().getProperty("PICTURE_FOLDER_ID");
+  const parents = file.getParents();
+  while (parents.hasNext()) { if (parents.next().getId() === folderId) return file; }
+  throw new Error("That file is not a Family Returns picture.");
+}
+
+function savePicture(dataUrl, fileName) {
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(dataUrl || "");
+  if (!match) throw new Error("Pictures must be PNG, JPEG or WebP.");
+  const blob = Utilities.newBlob(Utilities.base64Decode(match[2]), match[1], fileName || "return-picture");
+  return pictureFolder().createFile(blob).getId();
+}
+
+function readPicture(fileId) {
+  const blob = pictureFile(fileId).getBlob();
+  return "data:" + blob.getContentType() + ";base64," + Utilities.base64Encode(blob.getBytes());
+}

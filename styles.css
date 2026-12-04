@@ -1,0 +1,134 @@
+/* VOICE everyday household tool, used one-handed on a phone and at a store counter
+   IDEA a return slip: what it is, where it goes, the date it must go by, and the code the cashier scans
+   PICTURE the list itself as stacked flat slips coloured by urgency; in-store mode is one huge code on white
+   COLOUR white ground, ink, amber for "to return", red for "due soon", blue for "refund to watch", green for done; flat fields only
+   TYPE Hanken Grotesk throughout, four sizes
+   LAYOUT phone first: title and two big actions, then the slips; laptop keeps one centred column of 720px
+   Dave's taste: flat simple colours, no gradients, no outlines, no motion. */
+:root{color-scheme:light dark;
+--background:light-dark(#ffffff,#121416);
+--ink:light-dark(#15181b,#eef0f2);
+--soft-ink:light-dark(#5b636b,#a6aeb6);
+--field:light-dark(#eef0f2,#22262a);
+--amber:#ffd24a;
+--amber-ink:#1d1606;
+--red:light-dark(#d93025,#ff7a70);
+--red-field:light-dark(#fde3e1,#3a1a18);
+--blue-field:light-dark(#dcebff,#1b2c42);
+--green:light-dark(#137333,#7fd99a);
+--green-field:light-dark(#dff3e4,#17291d);
+--grey-field:light-dark(#eceef0,#202427);
+--button-ink:#ffffff}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--background);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:20px 48px;padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:720px;margin:0 auto}
+h1{font-size:clamp(32px,7vw,44px);line-height:1.05;letter-spacing:-.02em;margin:8px 0 4px;font-weight:800;text-wrap:balance}
+h2{font-size:22px;line-height:1.2;margin:28px 0 10px;font-weight:700}
+p{margin:0}
+.soft{color:var(--soft-ink)}
+.small{font-size:14px}
+button,.button{font:inherit;font-weight:700;border:0;border-radius:14px;padding:14px 18px;min-height:52px;cursor:pointer;background:var(--field);color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+button:focus-visible,.button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:var(--ink);color:var(--background)}
+.amber{background:var(--amber);color:var(--amber-ink)}
+.green-button{background:var(--green);color:var(--background)}
+.danger{background:var(--red-field);color:var(--red)}
+.text-button{background:none;padding:8px 4px;min-height:44px;text-decoration:underline;font-weight:500}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.topbar .brand{font-weight:800;font-size:18px}
+.big-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:18px}
+.big-actions button{min-height:76px;font-size:19px;border-radius:18px}
+.banner{border-radius:14px;padding:12px 16px;margin-top:14px;background:var(--blue-field);font-size:15px}
+.banner button{margin-top:8px;min-height:44px;padding:8px 14px}
+.slip{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:14px;border-radius:16px;padding:16px;margin-top:10px;background:var(--grey-field);cursor:pointer;color:inherit;text-align:left;width:100%;font-weight:400;min-height:0}
+.slip.to-return{background:var(--amber);color:var(--amber-ink)}
+.slip.urgent{background:var(--red-field);color:var(--ink)}
+.slip.refund-watch{background:var(--blue-field)}
+.slip.finished{background:var(--green-field)}
+.slip .store{font-size:14px;font-weight:700;opacity:.8}
+.slip .item{font-size:20px;font-weight:800;line-height:1.15;margin:2px 0 6px;overflow-wrap:anywhere}
+.slip .meta{font-size:15px;display:flex;flex-wrap:wrap;gap:4px 14px}
+.slip .due{font-weight:800;white-space:nowrap}
+.slip.urgent .due{color:var(--red)}
+.thumb{width:84px;height:84px;border-radius:10px;background:#ffffff;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#5b636b;font-size:13px;text-align:center;padding:4px}
+.thumb img,.thumb svg{width:100%;height:100%;object-fit:contain}
+.no-code{background:rgba(255,255,255,.55);color:inherit;font-weight:700}
+.empty{border-radius:16px;background:var(--grey-field);padding:24px;margin-top:16px}
+.empty p+p{margin-top:8px}
+details.group{margin-top:24px}
+details.group summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:flex;align-items:center}
+/* Sheets: full screen panels for adding, details and store mode */
+.sheet{position:fixed;inset:0;background:var(--background);overflow-y:auto;z-index:10;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.sheet-head h1{font-size:clamp(28px,6vw,36px);margin:0}
+.field-block{margin-top:22px}
+.label{display:block;font-weight:700;font-size:16px;margin-bottom:8px}
+.hint{font-size:14px;color:var(--soft-ink);margin-top:6px}
+input[type=text],input[type=date],input[type=number],textarea{font:inherit;font-size:17px;width:100%;border:0;border-radius:12px;background:var(--field);color:var(--ink);padding:14px;min-height:52px}
+textarea{min-height:84px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:8px 14px;border-radius:999px;font-weight:500}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--background);font-weight:700}
+.pick-image{width:100%;min-height:120px;border-radius:18px;background:var(--amber);color:var(--amber-ink);font-size:19px;flex-direction:column}
+.pick-image small{font-weight:500;font-size:14px}
+.preview{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;margin-top:12px}
+.preview .thumb{width:120px;height:120px}
+.status-line{font-weight:700}
+.status-line.good{color:var(--green)}
+.warning{border-radius:12px;background:var(--red-field);padding:12px 14px;margin-top:14px;font-size:15px}
+.sticky-save{position:sticky;bottom:0;background:var(--background);padding-block:12px calc(12px + env(safe-area-inset-bottom,0px));margin-top:24px;display:grid;gap:8px}
+.sticky-save button{width:100%;min-height:60px;font-size:19px}
+dl.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 16px;margin:16px 0 0;font-size:16px}
+dl.facts dt{color:var(--soft-ink)}
+dl.facts dd{margin:0;overflow-wrap:anywhere;font-weight:500}
+.code-panel{background:#ffffff;border-radius:18px;padding:16px;display:flex;align-items:center;justify-content:center;margin-top:16px;color:#15181b}
+.code-panel img,.code-panel svg{max-width:100%;max-height:62svh;display:block}
+.code-panel .big-text{font-size:clamp(26px,8vw,40px);font-weight:800;text-align:center;overflow-wrap:anywhere;padding:24px 8px}
+.action-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:16px}
+.action-grid .wide{grid-column:1/-1}
+.bring{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.bring li{background:var(--field);border-radius:999px;padding:6px 12px;font-size:15px;font-weight:700}
+/* Store mode: the cashier screen */
+.store-sheet{background:#ffffff;color:#15181b}
+.store-sheet .soft{color:#5b636b}
+.store-sheet button{background:#eceef0;color:#15181b}
+.store-sheet .green-button{background:#137333;color:#ffffff}
+.store-count{font-size:15px;font-weight:700}
+.store-item{font-size:clamp(24px,6vw,32px);font-weight:800;line-height:1.1;margin:6px 0 2px;overflow-wrap:anywhere}
+.store-order{font-size:clamp(20px,5vw,26px);font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.store-sheet .code-panel{padding:8px;margin-top:10px}
+.store-sheet .bring li{background:#fff1c2}
+.store-buttons{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px;margin-top:14px}
+.store-buttons button{min-height:68px;font-size:19px}
+.place-list{display:grid;gap:10px;margin-top:16px}
+.place-list button{justify-content:space-between;min-height:68px;font-size:19px;background:var(--amber);color:var(--amber-ink)}
+.place-list button span:last-child{font-size:26px;font-weight:800}
+/* Setup checklist */
+ol.setup{padding:0;margin:16px 0 0;list-style:none;counter-reset:step}
+ol.setup li{counter-increment:step;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;padding:14px 0}
+ol.setup li::before{content:counter(step);width:36px;height:36px;border-radius:50%;background:var(--amber);color:var(--amber-ink);font-weight:800;display:flex;align-items:center;justify-content:center}
+ol.setup li.done::before{content:"✓";background:var(--green-field);color:var(--green)}
+ol.setup h3{margin:4px 0 4px;font-size:18px}
+ol.setup p{font-size:15px}
+ol.setup p+p{margin-top:6px}
+ol.setup .who{font-size:13px;font-weight:700;color:var(--soft-ink)}
+ol.setup button{min-height:40px;padding:6px 12px;margin-top:8px;font-size:15px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--background);padding:12px 18px;border-radius:12px;font-weight:700;z-index:30;max-width:calc(100vw - 32px)}
+@media(max-width:420px){.slip{grid-template-columns:minmax(0,1fr) 68px}.thumb{width:68px;height:68px}.big-actions button{font-size:17px}}
+
+/* Standalone app additions: connect screen, person picker, sync status */
+.connect-card{border-radius:18px;background:var(--amber);color:var(--amber-ink);padding:20px;margin-top:20px}
+.connect-card p+p{margin-top:8px}
+.sync-status{font-size:13px;color:var(--soft-ink);margin-top:20px}
+.sync-status.problem{color:var(--red);font-weight:700}
+.install-banner{border-radius:14px;padding:12px 16px;margin-top:14px;background:var(--green-field);font-size:15px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.install-banner button{min-height:44px;padding:8px 14px}
+.loading-thumb{background:#ffffff;color:#5b636b}
+/* Codes fill the white panel so they are big enough to scan from a cashier's scanner. */
+.code-panel img{width:100%;height:auto;object-fit:contain}
+.store-sheet .text-button{background:none}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffd24a"/>
+  <!-- a parcel -->
+  <rect x="136" y="196" width="240" height="180" rx="14" fill="#15181b"/>
+  <rect x="136" y="196" width="240" height="44" rx="10" fill="#2b3036"/>
+  <rect x="236" y="196" width="40" height="80" fill="#ffd24a"/>
+  <!-- a return arrow above it -->
+  <path d="M196 150 L196 112 L316 112 Q356 112 356 152 L356 170" fill="none" stroke="#15181b" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M150 112 L206 72 L206 152 Z" fill="#15181b"/>
+</svg>

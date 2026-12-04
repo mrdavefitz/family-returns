@@ -1,0 +1,1098 @@
+/* =========================================================================
+   Family Returns: the phone app.
+
+   One shared list of things to send back, for two Android phones.
+   - Data lives in the family's Google Sheet, reached through the small
+     Apps Script web app in apps-script/Code.gs. Every request carries the
+     household key from the connect link.
+   - Code pictures live in the Drive folder "Family Returns pictures" and are
+     cached on the phone so in-store mode works with poor signal.
+   - The app installs to the home screen and accepts screenshots from
+     Android's Share menu (see manifest.webmanifest and service-worker.js).
+   ========================================================================= */
+"use strict";
+(function familyReturnsApp() {
+
+/* ---------- Fixed choices offered as one-tap chips ---------- */
+const STORE_CHOICES = ["Amazon", "Target", "Walmart", "Costco", "Kohl's", "Home Depot", "Best Buy", "Old Navy"];
+const DROP_OFF_CHOICES = ["UPS Store", "Kohl's", "Whole Foods", "Same store", "FedEx", "USPS", "Mail it back"];
+const BRING_CHOICES = ["The item", "Original box", "Receipt", "Printed label", "Card used to pay", "All the parts"];
+const DEADLINE_CHOICES = [{ label: "1 week", days: 7 }, { label: "2 weeks", days: 14 }, { label: "30 days", days: 30 }, { label: "90 days", days: 90 }];
+const STATUS = { toReturn: "toReturn", returned: "returned", refunded: "refunded", kept: "kept" };
+const DAYS_UNTIL_URGENT = 3;
+const DAYS_TO_WAIT_FOR_REFUND = 10;
+const SYNC_EVERY_MILLISECONDS = 30000;
+
+/* ---------- Keys for what this phone remembers ---------- */
+const STORAGE_KEYS = {
+  connection: "family-returns-connection",   // { scriptUrl, householdKey }
+  personName: "family-returns-person-name",  // who uses this phone
+  cachedReturns: "family-returns-cached-list" // last list seen, for a fast and offline start
+};
+
+/* ---------- Application state ---------- */
+const applicationState = {
+  connection: null,
+  personName: "",
+  returnRecords: [],
+  isShowingExamples: false,
+  hasLoadedOnce: false,
+  lastSyncedAt: 0,
+  syncProblem: "",
+  openDetailId: null,
+  draft: null,
+  pictureUrls: {},          // fileId -> data URL, loaded from cache or the Sheet
+  picturesBeingLoaded: {}   // fileId -> true while a download is running
+};
+
+/* =========================================================================
+   Small helpers
+   ========================================================================= */
+function elementById(id) { return document.getElementById(id); }
+
+/** Escapes text before it joins an HTML string. */
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
+}
+function readStorage(key, fallback) {
+  try { const text = localStorage.getItem(key); return text === null ? fallback : JSON.parse(text); } catch (error) { return fallback; }
+}
+function writeStorage(key, value) {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or blocked */ }
+}
+
+/* Dates are kept as YYYY-MM-DD in the phone's own time zone, never UTC. */
+function dateToDateString(date) {
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
+function todayAsDateString() { return dateToDateString(new Date()); }
+function dateStringToLocalDate(dateString) {
+  const [year, month, day] = String(dateString).split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+function addDaysToToday(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return dateToDateString(date);
+}
+function daysFromToday(dateString) {
+  if (!dateString) return null;
+  return Math.round((dateStringToLocalDate(dateString) - dateStringToLocalDate(todayAsDateString())) / 86400000);
+}
+function friendlyDate(dateString) {
+  if (!dateString) return "";
+  return dateStringToLocalDate(dateString).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+/** "Due today", "Due tomorrow", "3 days left", "2 days late". */
+function deadlineInWords(dateString) {
+  const days = daysFromToday(dateString);
+  if (days === null) return "No deadline set";
+  if (days < 0) return (-days) + (days === -1 ? " day late" : " days late");
+  if (days === 0) return "Due today";
+  if (days === 1) return "Due tomorrow";
+  return days + " days left";
+}
+function formatMoney(amount) {
+  if (amount === null || amount === undefined || amount === "") return "";
+  const number = Number(amount);
+  return Number.isFinite(number) ? "$" + number.toFixed(2) : "";
+}
+function showToast(message) {
+  const toast = elementById("toast");
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => { toast.hidden = true; }, 2800);
+}
+function newRecordId() {
+  return "return-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+}
+/** "You" for this phone's person, otherwise their name. */
+function displayPerson(name) {
+  if (!name) return "";
+  return name === applicationState.personName ? "You" : name;
+}
+
+/* =========================================================================
+   Talking to the family's Google Sheet
+   ========================================================================= */
+
+/** Sends one request to the Apps Script web app. Plain text bodies avoid a CORS preflight. */
+async function callSheet(action, payload) {
+  const connection = applicationState.connection;
+  if (!connection) throw new Error("This phone isn't connected yet.");
+  const response = await fetch(connection.scriptUrl, {
+    method: "POST",
+    body: JSON.stringify({ key: connection.householdKey, action, ...payload }),
+    redirect: "follow"
+  });
+  if (!response.ok) throw new Error("The Sheet didn't answer (" + response.status + ").");
+  const result = await response.json();
+  if (!result.ok) throw new Error(result.error === "wrong_key" ? "The connect link is out of date. Ask Dave for the new one." : (result.error || "Something went wrong."));
+  return result;
+}
+
+/** Fetches the whole list. Called on start, every 30 seconds while open, and when the app comes back to the screen. */
+async function syncFromSheet() {
+  if (!applicationState.connection || applicationState.isShowingExamples) return;
+  try {
+    const result = await callSheet("list", {});
+    applicationState.returnRecords = result.returns.sort((first, second) => (second.createdAt || 0) - (first.createdAt || 0));
+    applicationState.hasLoadedOnce = true;
+    applicationState.lastSyncedAt = Date.now();
+    applicationState.syncProblem = "";
+    writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
+    preloadPicturesForOpenReturns();
+  } catch (error) {
+    applicationState.syncProblem = error.message || "Couldn't reach the Sheet.";
+  }
+  renderEverythingOpen();
+}
+
+/** Saves one return. The list on screen changes at once; the Sheet catches up a moment later. */
+async function saveRecord(record) {
+  const index = applicationState.returnRecords.findIndex(existing => existing.id === record.id);
+  if (index >= 0) applicationState.returnRecords[index] = record; else applicationState.returnRecords.unshift(record);
+  renderEverythingOpen();
+  if (applicationState.isShowingExamples) return;
+  await callSheet("save", { returnRecord: record });
+  writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
+}
+async function updateRecord(recordId, changes) {
+  const record = applicationState.returnRecords.find(existing => existing.id === recordId);
+  if (!record) return;
+  await saveRecord({ ...record, ...changes, updatedAt: Date.now(), updatedBy: applicationState.personName });
+}
+async function deleteRecord(recordId) {
+  applicationState.returnRecords = applicationState.returnRecords.filter(existing => existing.id !== recordId);
+  renderEverythingOpen();
+  if (applicationState.isShowingExamples) return;
+  await callSheet("delete", { id: recordId });
+  writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
+}
+
+/* =========================================================================
+   Pictures: upload, download and keep on the phone
+   ========================================================================= */
+
+/** A tiny IndexedDB store, so code pictures survive restarts and work offline at the store. */
+const pictureStore = {
+  openDatabase() {
+    if (!this.databasePromise) {
+      this.databasePromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open("family-returns-pictures", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("pictures");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    }
+    return this.databasePromise;
+  },
+  async read(fileId) {
+    try {
+      const database = await this.openDatabase();
+      return await new Promise(resolve => {
+        const request = database.transaction("pictures").objectStore("pictures").get(fileId);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => resolve(null);
+      });
+    } catch (error) { return null; }
+  },
+  async write(fileId, dataUrl) {
+    try {
+      const database = await this.openDatabase();
+      database.transaction("pictures", "readwrite").objectStore("pictures").put(dataUrl, fileId);
+    } catch (error) { /* the picture just downloads again next time */ }
+  }
+};
+
+/** Starts loading a picture if it isn't on the phone yet. The screen redraws when it arrives. */
+async function ensurePictureLoaded(fileId) {
+  if (!fileId || applicationState.pictureUrls[fileId] || applicationState.picturesBeingLoaded[fileId]) return;
+  applicationState.picturesBeingLoaded[fileId] = true;
+  try {
+    let dataUrl = await pictureStore.read(fileId);
+    if (!dataUrl && applicationState.connection) {
+      dataUrl = (await callSheet("image", { fileId })).dataUrl;
+      await pictureStore.write(fileId, dataUrl);
+    }
+    if (dataUrl) {
+      applicationState.pictureUrls[fileId] = dataUrl;
+      renderEverythingOpen();
+    }
+  } catch (error) {
+    /* leave the placeholder; it tries again on the next sync */
+  } finally {
+    delete applicationState.picturesBeingLoaded[fileId];
+  }
+}
+function preloadPicturesForOpenReturns() {
+  applicationState.returnRecords.filter(record => record.status === STATUS.toReturn).forEach(record => {
+    // A QR code read from the picture is redrawn from its text, so only other codes need the picture.
+    if (!(record.codeFormat === "qr_code" && record.codeText)) ensurePictureLoaded(record.codeCropFileId || record.codeImageFileId);
+  });
+}
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+async function uploadPicture(blob, fileName) {
+  const dataUrl = await blobToDataUrl(blob);
+  const { fileId } = await callSheet("uploadImage", { dataUrl, fileName });
+  applicationState.pictureUrls[fileId] = dataUrl;
+  await pictureStore.write(fileId, dataUrl);
+  return fileId;
+}
+
+/** Builds the best picture of a return's code: a crisp redrawn QR code when
+    the code was read, else the cropped code, else the whole screenshot. */
+function codePictureHtml(record, purpose) {
+  if (record.codeFormat === "qr_code" && record.codeText && typeof window.qrcode === "function") {
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(record.codeText);
+      qr.make();
+      return qr.createSvgTag({ cellSize: 8, margin: purpose === "thumb" ? 0 : 4, scalable: true });
+    } catch (error) { /* fall through to the picture */ }
+  }
+  const localUrl = record.localCropUrl || record.localImageUrl;
+  if (localUrl) return '<img alt="Return code" src="' + escapeHtml(localUrl) + '">';
+  const fileId = record.codeCropFileId || record.codeImageFileId;
+  if (!fileId) return "";
+  const dataUrl = applicationState.pictureUrls[fileId];
+  if (dataUrl && dataUrl.startsWith("data:image/")) return '<img alt="Return code for ' + escapeHtml(record.itemName) + '" src="' + escapeHtml(dataUrl) + '">';
+  ensurePictureLoaded(fileId);
+  return '<span class="loading-thumb">Loading code</span>';
+}
+function originalScreenshotHtml(record) {
+  if (record.localImageUrl) return '<img alt="Original screenshot" src="' + escapeHtml(record.localImageUrl) + '">';
+  const dataUrl = applicationState.pictureUrls[record.codeImageFileId];
+  if (dataUrl) return '<img alt="Original screenshot" src="' + escapeHtml(dataUrl) + '">';
+  ensurePictureLoaded(record.codeImageFileId);
+  return '<div class="big-text">Loading the screenshot</div>';
+}
+
+/* Picture processing on the phone */
+function canvasToBlob(canvas, type, quality) { return new Promise(resolve => canvas.toBlob(resolve, type, quality)); }
+async function loadImageFromBlob(blob) {
+  const objectUrl = URL.createObjectURL(blob);
+  const image = new Image();
+  image.src = objectUrl;
+  await image.decode();
+  return { image, objectUrl };
+}
+/** Shrinks a picture so uploads stay small, keeping it sharp enough to scan. */
+async function shrinkImage(image, longestSide) {
+  const scale = Math.min(1, longestSide / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(image.naturalWidth * scale);
+  canvas.height = Math.round(image.naturalHeight * scale);
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvasToBlob(canvas, "image/jpeg", 0.88);
+}
+/** Cuts out just the code, with a white margin, for a clean scan at the counter. */
+async function cropImage(image, box) {
+  const padding = Math.max(box.width, box.height) * 0.12;
+  const left = Math.max(0, box.x - padding);
+  const top = Math.max(0, box.y - padding);
+  const width = Math.min(image.naturalWidth - left, box.width + padding * 2);
+  const height = Math.min(image.naturalHeight - top, box.height + padding * 2);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width);
+  canvas.height = Math.round(height);
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, left, top, width, height, 0, 0, width, height);
+  return canvasToBlob(canvas, "image/png");
+}
+/** Reads a QR code or barcode from the picture with Chrome's built-in reader. */
+async function detectCode(image) {
+  if (!("BarcodeDetector" in window)) return { supported: false, found: null };
+  try {
+    const formats = await window.BarcodeDetector.getSupportedFormats();
+    const detector = new window.BarcodeDetector({ formats });
+    const results = await detector.detect(image);
+    if (!results.length) return { supported: true, found: null };
+    // The largest code on screen is the one the cashier wants.
+    results.sort((first, second) => (second.boundingBox.width * second.boundingBox.height) - (first.boundingBox.width * first.boundingBox.height));
+    return { supported: true, found: results[0] };
+  } catch (error) {
+    return { supported: false, found: null };
+  }
+}
+
+/* =========================================================================
+   Example returns, for trying the app before it's connected
+   ========================================================================= */
+function exampleReturns() {
+  return [
+    { id: "example-1", itemName: "Rain jacket, size M", storeName: "Amazon", dropOffPlace: "Whole Foods", deadlineDate: addDaysToToday(2), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-AMZN-RETURN-7Q4K2", bringItems: ["The item"], orderNumber: "112-0000000-0000001", refundAmount: "49.99", createdAt: Date.now() - 4e8 },
+    { id: "example-2", itemName: "Kids snow boots", storeName: "Kohl's", dropOffPlace: "Same store", deadlineDate: addDaysToToday(12), status: STATUS.toReturn, bringItems: ["The item", "Receipt", "Card used to pay"], refundAmount: "38", createdAt: Date.now() - 3e8 },
+    { id: "example-3", itemName: "Phone tripod", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: addDaysToToday(20), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-AMZN-RETURN-9X1B8", bringItems: ["The item"], refundAmount: "22.50", createdAt: Date.now() - 2e8 },
+    { id: "example-4", itemName: "Table lamp", storeName: "Target", dropOffPlace: "Same store", deadlineDate: addDaysToToday(-6), status: STATUS.returned, returnedOn: addDaysToToday(-14), bringItems: ["The item", "Original box"], refundAmount: "34.99", createdAt: Date.now() - 9e8 },
+    { id: "example-5", itemName: "Desk chair", storeName: "Costco", dropOffPlace: "Same store", deadlineDate: addDaysToToday(-20), status: STATUS.refunded, returnedOn: addDaysToToday(-25), refundedOn: addDaysToToday(-22), refundAmount: "149.99", createdAt: Date.now() - 2e9 }
+  ];
+}
+function startExamples() {
+  applicationState.isShowingExamples = true;
+  applicationState.returnRecords = exampleReturns();
+  closeSheets();
+}
+elementById("leave-examples-button").addEventListener("click", () => {
+  applicationState.isShowingExamples = false;
+  applicationState.returnRecords = readStorage(STORAGE_KEYS.cachedReturns, []);
+  if (!applicationState.connection) openSheet("connect-sheet"); else { renderHome(); syncFromSheet(); }
+});
+
+/* =========================================================================
+   Grouping
+   ========================================================================= */
+function groupReturns(records) {
+  const byDeadline = (first, second) => (first.deadlineDate || "9999").localeCompare(second.deadlineDate || "9999");
+  return {
+    toReturn: records.filter(record => record.status === STATUS.toReturn).sort(byDeadline),
+    waitingForRefund: records.filter(record => record.status === STATUS.returned).sort((first, second) => (first.returnedOn || "").localeCompare(second.returnedOn || "")),
+    finished: records.filter(record => record.status === STATUS.refunded || record.status === STATUS.kept)
+  };
+}
+function isUrgent(record) {
+  const days = daysFromToday(record.deadlineDate);
+  return record.status === STATUS.toReturn && days !== null && days <= DAYS_UNTIL_URGENT;
+}
+function isRefundLate(record) {
+  return record.status === STATUS.returned && Boolean(record.returnedOn) && daysFromToday(record.returnedOn) <= -DAYS_TO_WAIT_FOR_REFUND;
+}
+
+/* =========================================================================
+   Home screen
+   ========================================================================= */
+function renderHome() {
+  const { toReturn, waitingForRefund, finished } = groupReturns(applicationState.returnRecords);
+  const headline = elementById("home-headline");
+  const subline = elementById("home-subline");
+  elementById("example-banner").hidden = !applicationState.isShowingExamples;
+
+  if (!applicationState.hasLoadedOnce && !applicationState.isShowingExamples && !applicationState.returnRecords.length) headline.textContent = "Loading your returns";
+  else if (toReturn.length === 0) headline.textContent = "Nothing to return";
+  else headline.textContent = toReturn.length + (toReturn.length === 1 ? " thing" : " things") + " to return";
+
+  const urgentCount = toReturn.filter(isUrgent).length;
+  if (urgentCount > 0) subline.textContent = urgentCount + " due in the next " + DAYS_UNTIL_URGENT + " days. Next: " + toReturn[0].itemName + ", " + deadlineInWords(toReturn[0].deadlineDate).toLowerCase() + ".";
+  else if (toReturn.length > 0) subline.textContent = "Next deadline " + friendlyDate(toReturn[0].deadlineDate) + ". Shared between both your phones.";
+  else subline.textContent = "Shared between both your phones.";
+
+  const listContainer = elementById("return-list");
+  if (applicationState.hasLoadedOnce && applicationState.returnRecords.length === 0 && !applicationState.isShowingExamples) {
+    listContainer.innerHTML = '<div class="empty"><p><b>Your list is empty.</b></p><p>When you start a return in a store\'s app, take a screenshot of the code. Then either share it to Returns from the screenshot preview, or tap <b>Add a return</b> and pick it.</p></div>';
+  } else {
+    let html = toReturn.map(slipHtml).join("");
+    if (waitingForRefund.length) html += "<h2>Waiting for the refund</h2>" + waitingForRefund.map(slipHtml).join("");
+    if (finished.length) html += '<details class="group"><summary>' + finished.length + " done</summary>" + finished.map(slipHtml).join("") + "</details>";
+    listContainer.innerHTML = html;
+    listContainer.querySelectorAll("[data-return-id]").forEach(slip => slip.addEventListener("click", () => openDetail(slip.dataset.returnId)));
+  }
+
+  const syncStatus = elementById("sync-status");
+  syncStatus.classList.toggle("problem", Boolean(applicationState.syncProblem));
+  if (applicationState.isShowingExamples) syncStatus.textContent = "";
+  else if (applicationState.syncProblem) syncStatus.textContent = "Not up to date: " + applicationState.syncProblem + " Showing the last list this phone saw.";
+  else if (applicationState.lastSyncedAt) syncStatus.textContent = "Up to date as of " + new Date(applicationState.lastSyncedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) + ".";
+  else syncStatus.textContent = "";
+}
+
+function slipHtml(record) {
+  let slipClass = "finished";
+  let dueText = "";
+  if (record.status === STATUS.toReturn) {
+    slipClass = isUrgent(record) ? "urgent" : "to-return";
+    dueText = deadlineInWords(record.deadlineDate);
+  } else if (record.status === STATUS.returned) {
+    slipClass = "refund-watch";
+    dueText = isRefundLate(record) ? "Refund late, check the card" : "Returned " + friendlyDate(record.returnedOn);
+  } else if (record.status === STATUS.refunded) {
+    dueText = "Refunded " + (record.refundedOn ? friendlyDate(record.refundedOn) : "");
+  } else {
+    dueText = "Kept it";
+  }
+  const picture = record.status === STATUS.toReturn ? codePictureHtml(record, "thumb") : "";
+  const thumbnail = picture ? '<div class="thumb">' + picture + "</div>" : '<div class="thumb no-code">' + (record.status === STATUS.toReturn ? "No code yet" : "") + "</div>";
+  const metaParts = [];
+  if (record.status === STATUS.toReturn && record.deadlineDate) metaParts.push("by " + escapeHtml(friendlyDate(record.deadlineDate)));
+  if (record.dropOffPlace) metaParts.push(escapeHtml(record.dropOffPlace));
+  if (record.assignedTo && record.status === STATUS.toReturn) metaParts.push(escapeHtml(displayPerson(record.assignedTo)) + (record.assignedTo === applicationState.personName ? " are" : " is") + " taking it");
+  return '<button type="button" class="slip ' + slipClass + '" data-return-id="' + escapeHtml(record.id) + '">' +
+    '<div><div class="store">' + escapeHtml(record.storeName || "Store not set") + '</div><div class="item">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
+    '<div class="meta"><span class="due">' + escapeHtml(dueText) + "</span>" + metaParts.map(part => "<span>" + part + "</span>").join("") + "</div></div>" +
+    thumbnail + "</button>";
+}
+
+/** Redraws whatever is on screen after new data or a picture arrives. */
+function renderEverythingOpen() {
+  renderHome();
+  if (applicationState.openDetailId && !elementById("detail-sheet").hidden) renderDetail();
+  if (!elementById("store-sheet").hidden && storeSession.placeName && storeSession.position < storeSession.queueIds.length) renderStoreCard();
+  if (!elementById("add-sheet").hidden) renderDraftImage();
+}
+
+/* =========================================================================
+   Full-screen sheets
+   ========================================================================= */
+function openSheet(sheetId) {
+  document.querySelectorAll(".sheet").forEach(sheet => { sheet.hidden = sheet.id !== sheetId; });
+  elementById(sheetId).scrollTop = 0;
+  document.body.style.overflow = "hidden";
+}
+function closeSheets(options) {
+  // A sheet opened with its own history entry closes by going back, so Android's back button stays in step.
+  if (!(options && options.fromBackButton) && history.state && history.state.sheet) { history.back(); return; }
+  document.querySelectorAll(".sheet").forEach(sheet => { sheet.hidden = true; });
+  document.body.style.overflow = "";
+  applicationState.openDetailId = null;
+  storeSession.placeName = null;
+  releaseScreenWakeLock();
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  renderHome();
+}
+document.querySelectorAll("[data-close-sheet]").forEach(button => button.addEventListener("click", () => closeSheets()));
+// Android's back button closes an open sheet instead of leaving the app.
+window.addEventListener("popstate", () => { if ([...document.querySelectorAll(".sheet")].some(sheet => !sheet.hidden)) closeSheets({ fromBackButton: true }); });
+function openSheetWithBackButton(sheetId) {
+  history.pushState({ sheet: sheetId }, "");
+  openSheet(sheetId);
+}
+
+/* =========================================================================
+   Connecting this phone and choosing who uses it
+   ========================================================================= */
+/** Reads the connect link: #connect= followed by URL-safe base64 of { scriptUrl, householdKey }. */
+function parseConnectText(text) {
+  const match = /#connect=([A-Za-z0-9_\-=]+)/.exec(text || "");
+  if (!match) return null;
+  try {
+    const base64 = match[1].replace(/-/g, "+").replace(/_/g, "/");
+    const connection = JSON.parse(atob(base64));
+    if (!connection.scriptUrl || !connection.householdKey || !String(connection.scriptUrl).startsWith("https://script.google.com/")) return null;
+    return { scriptUrl: connection.scriptUrl, householdKey: connection.householdKey };
+  } catch (error) { return null; }
+}
+async function connectWith(connection) {
+  applicationState.connection = connection;
+  try {
+    await callSheet("list", {});
+  } catch (error) {
+    applicationState.connection = readStorage(STORAGE_KEYS.connection, null);
+    const warning = elementById("connect-warning");
+    warning.textContent = "That link didn't work: " + error.message;
+    warning.hidden = false;
+    openSheet("connect-sheet");
+    return false;
+  }
+  writeStorage(STORAGE_KEYS.connection, connection);
+  applicationState.isShowingExamples = false;
+  history.replaceState(null, "", location.pathname);
+  showToast("Connected");
+  if (!applicationState.personName) openPersonSheet(); else closeSheets();
+  syncFromSheet();
+  return true;
+}
+elementById("connect-button").addEventListener("click", () => {
+  const connection = parseConnectText(elementById("connect-link-input").value.trim());
+  if (!connection) {
+    elementById("connect-warning").textContent = "That doesn't look like a connect link. It starts with https://mrdavefitz.github.io/family-returns/#connect=";
+    elementById("connect-warning").hidden = false;
+    return;
+  }
+  connectWith(connection);
+});
+elementById("connect-examples-button").addEventListener("click", startExamples);
+
+function openPersonSheet() {
+  elementById("person-name-input").value = applicationState.personName;
+  // Offer names already on the list, so the second phone is one tap.
+  const knownNames = [...new Set(applicationState.returnRecords.flatMap(record => [record.addedBy, record.assignedTo, record.returnedBy]).filter(Boolean))];
+  elementById("person-name-chips").innerHTML = knownNames.map(name => '<button type="button" data-person-name="' + escapeHtml(name) + '">' + escapeHtml(name) + "</button>").join("");
+  openSheet("person-sheet");
+}
+elementById("person-name-chips").addEventListener("click", event => {
+  const chip = event.target.closest("[data-person-name]");
+  if (chip) elementById("person-name-input").value = chip.dataset.personName;
+});
+elementById("person-save-button").addEventListener("click", () => {
+  const name = elementById("person-name-input").value.trim();
+  if (!name) { elementById("person-name-input").focus(); return; }
+  applicationState.personName = name;
+  writeStorage(STORAGE_KEYS.personName, name);
+  closeSheets();
+});
+
+/* =========================================================================
+   Add and edit
+   ========================================================================= */
+function chipRowHtml(choices, selectedValues, groupName) {
+  return choices.map(choice => '<button type="button" data-chip-group="' + groupName + '" data-value="' + escapeHtml(choice.value) + '" aria-pressed="' + (selectedValues.includes(choice.value) ? "true" : "false") + '">' + escapeHtml(choice.label) + "</button>").join("");
+}
+
+function openAddSheet(existingRecord) {
+  const isEditing = Boolean(existingRecord);
+  applicationState.draft = isEditing ? { ...existingRecord, bringItems: [...(existingRecord.bringItems || [])] } : {
+    id: newRecordId(), itemName: "", storeName: "", dropOffPlace: "", deadlineDate: addDaysToToday(30), deadlineIsEstimate: true,
+    bringItems: ["The item"], assignedTo: "", orderNumber: "", refundAmount: "", notes: "", status: STATUS.toReturn,
+    codeFormat: "", codeText: "", codeImageFileId: "", codeCropFileId: ""
+  };
+  const draft = applicationState.draft;
+  draft.isEditing = isEditing;
+  draft.duplicateAcknowledged = false;
+  draft.pendingImage = null;
+  elementById("add-sheet-title").textContent = isEditing ? "Edit return" : "Add a return";
+  elementById("save-return-button").textContent = isEditing ? "Save changes" : "Save return";
+  elementById("item-name-input").value = draft.itemName;
+  elementById("order-number-input").value = draft.orderNumber || "";
+  elementById("refund-amount-input").value = draft.refundAmount ?? "";
+  elementById("notes-input").value = draft.notes || "";
+  elementById("deadline-date-input").value = draft.deadlineDate || "";
+  elementById("more-details").open = isEditing;
+  elementById("add-form-warning").hidden = true;
+  elementById("code-image-input").value = "";
+  renderDraftImage();
+  renderDraftChips();
+  openSheetWithBackButton("add-sheet");
+}
+
+function renderDraftChips() {
+  const draft = applicationState.draft;
+  // The fixed stores plus ones already used, so favourites appear first.
+  const usedStores = applicationState.returnRecords.map(record => record.storeName).filter(Boolean);
+  const storeNames = [...new Set([...usedStores, ...STORE_CHOICES])].slice(0, 10);
+  const storeIsOther = Boolean(draft.storeName) && !storeNames.includes(draft.storeName);
+  const showStoreOther = storeIsOther || draft.storeOtherSelected;
+  elementById("store-name-chips").innerHTML = chipRowHtml([...storeNames.map(name => ({ label: name, value: name })), { label: "Other", value: "__other" }], showStoreOther ? ["__other"] : [draft.storeName], "store");
+  elementById("store-name-other-input").hidden = !showStoreOther;
+  if (storeIsOther) elementById("store-name-other-input").value = draft.storeName;
+
+  const usedPlaces = applicationState.returnRecords.map(record => record.dropOffPlace).filter(Boolean);
+  const placeNames = [...new Set([...DROP_OFF_CHOICES, ...usedPlaces])].slice(0, 10);
+  const placeIsOther = Boolean(draft.dropOffPlace) && !placeNames.includes(draft.dropOffPlace);
+  const showPlaceOther = placeIsOther || draft.placeOtherSelected;
+  elementById("drop-off-chips").innerHTML = chipRowHtml([...placeNames.map(name => ({ label: name, value: name })), { label: "Other", value: "__other" }], showPlaceOther ? ["__other"] : [draft.dropOffPlace], "place");
+  elementById("drop-off-other-input").hidden = !showPlaceOther;
+  if (placeIsOther) elementById("drop-off-other-input").value = draft.dropOffPlace;
+
+  const selectedDeadlineChip = DEADLINE_CHOICES.filter(choice => addDaysToToday(choice.days) === draft.deadlineDate).map(choice => String(choice.days));
+  elementById("deadline-chips").innerHTML = chipRowHtml(DEADLINE_CHOICES.map(choice => ({ label: choice.label, value: String(choice.days) })), selectedDeadlineChip, "deadline");
+  elementById("deadline-hint").textContent = draft.deadlineDate
+    ? friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? ". A guess; change it if the store's email gives a date." : ".")
+    : "Pick a date so you both get reminded.";
+
+  elementById("bring-chips").innerHTML = chipRowHtml(BRING_CHOICES.map(name => ({ label: name, value: name })), draft.bringItems, "bring");
+
+  const people = [...new Set([applicationState.personName, ...applicationState.returnRecords.flatMap(record => [record.addedBy, record.assignedTo, record.returnedBy])].filter(Boolean))];
+  const assigneeChoices = [{ label: "Either of us", value: "" }, ...people.map(name => ({ label: name === applicationState.personName ? "Me" : name, value: name }))];
+  elementById("assignee-chips").innerHTML = chipRowHtml(assigneeChoices, [draft.assignedTo || ""], "assignee");
+}
+
+elementById("add-form").addEventListener("click", event => {
+  const chip = event.target.closest("[data-chip-group]");
+  if (!chip) return;
+  const draft = applicationState.draft;
+  const value = chip.dataset.value;
+  const group = chip.dataset.chipGroup;
+  if (group === "store") {
+    draft.storeOtherSelected = value === "__other";
+    draft.storeName = value === "__other" ? elementById("store-name-other-input").value.trim() : value;
+    // Amazon returns go to a drop-off point; most others go back to the store.
+    if (!draft.dropOffPlace && value !== "__other" && value !== "Amazon") draft.dropOffPlace = "Same store";
+  } else if (group === "place") {
+    draft.placeOtherSelected = value === "__other";
+    draft.dropOffPlace = value === "__other" ? elementById("drop-off-other-input").value.trim() : value;
+  } else if (group === "deadline") {
+    draft.deadlineDate = addDaysToToday(Number(value));
+    draft.deadlineIsEstimate = false;
+    elementById("deadline-date-input").value = draft.deadlineDate;
+  } else if (group === "bring") {
+    draft.bringItems = draft.bringItems.includes(value) ? draft.bringItems.filter(item => item !== value) : [...draft.bringItems, value];
+  } else if (group === "assignee") {
+    draft.assignedTo = value;
+  }
+  renderDraftChips();
+  if (group === "store" && value === "__other") elementById("store-name-other-input").focus();
+  if (group === "place" && value === "__other") elementById("drop-off-other-input").focus();
+});
+elementById("store-name-other-input").addEventListener("input", event => { applicationState.draft.storeName = event.target.value.trim(); });
+elementById("drop-off-other-input").addEventListener("input", event => { applicationState.draft.dropOffPlace = event.target.value.trim(); });
+elementById("deadline-date-input").addEventListener("change", event => {
+  applicationState.draft.deadlineDate = event.target.value;
+  applicationState.draft.deadlineIsEstimate = false;
+  renderDraftChips();
+});
+
+/* Picking a picture and reading the code from it */
+elementById("pick-image-button").addEventListener("click", () => elementById("code-image-input").click());
+elementById("replace-image-button").addEventListener("click", () => elementById("code-image-input").click());
+elementById("code-image-input").addEventListener("change", event => {
+  const file = event.target.files && event.target.files[0];
+  if (file) takePictureIntoDraft(file);
+});
+
+async function takePictureIntoDraft(blob) {
+  const draft = applicationState.draft;
+  draft.pendingImage = { status: "reading" };
+  renderDraftImage();
+  try {
+    const { image, objectUrl } = await loadImageFromBlob(blob);
+    const detection = await detectCode(image);
+    draft.pendingImage = { status: "ready", detection };
+    draft.localImageUrl = objectUrl;
+    draft.localCropUrl = "";
+    draft.codeFormat = detection.found ? detection.found.format : "";
+    draft.codeText = detection.found ? detection.found.rawValue : "";
+    if (detection.found) {
+      draft.pendingImage.cropBlob = await cropImage(image, detection.found.boundingBox);
+      draft.localCropUrl = URL.createObjectURL(draft.pendingImage.cropBlob);
+    }
+    draft.pendingImage.originalBlob = await shrinkImage(image, 1400);
+    // A number shaped like an Amazon order number fills that field for you.
+    const orderMatch = (draft.codeText || "").match(/\d{3}-\d{7}-\d{7}/);
+    if (orderMatch && !elementById("order-number-input").value) elementById("order-number-input").value = orderMatch[0];
+  } catch (error) {
+    draft.pendingImage = { status: "failed" };
+  }
+  renderDraftImage();
+}
+
+function renderDraftImage() {
+  const draft = applicationState.draft;
+  if (!draft) return;
+  const isReading = draft.pendingImage && draft.pendingImage.status === "reading";
+  const hasPicture = Boolean(draft.localImageUrl || draft.codeText || draft.codeImageFileId || isReading || (draft.pendingImage && draft.pendingImage.status === "failed"));
+  elementById("pick-image-button").hidden = hasPicture;
+  elementById("image-preview").hidden = !hasPicture;
+  if (!hasPicture) return;
+  const status = elementById("image-status");
+  const hint = elementById("image-status-hint");
+  status.classList.remove("good");
+  if (isReading) {
+    elementById("image-preview-thumb").textContent = "…";
+    status.textContent = "Reading the code";
+    hint.textContent = "";
+    return;
+  }
+  if (draft.pendingImage && draft.pendingImage.status === "failed") {
+    elementById("image-preview-thumb").textContent = "";
+    status.textContent = "That picture didn't open";
+    hint.textContent = "Try choosing it again.";
+    return;
+  }
+  elementById("image-preview-thumb").innerHTML = codePictureHtml(draft, "thumb");
+  if (draft.codeText) {
+    status.textContent = draft.codeFormat === "qr_code" ? "QR code found" : "Barcode found";
+    status.classList.add("good");
+    hint.textContent = "At the store it will be shown large and sharp.";
+  } else if (draft.pendingImage && draft.pendingImage.detection && !draft.pendingImage.detection.supported) {
+    status.textContent = "Picture saved";
+    hint.textContent = "This phone can't read codes, so the whole picture is shown at the store.";
+  } else {
+    status.textContent = "Picture saved, no code found";
+    hint.textContent = "Fine for a label or receipt. The whole picture is shown at the store.";
+  }
+}
+
+elementById("add-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const draft = applicationState.draft;
+  draft.itemName = elementById("item-name-input").value.trim();
+  draft.orderNumber = elementById("order-number-input").value.trim();
+  draft.refundAmount = elementById("refund-amount-input").value;
+  draft.notes = elementById("notes-input").value.trim();
+  const warning = elementById("add-form-warning");
+
+  // Mistake checks: a name, a deadline, and no accidental duplicate.
+  if (!draft.itemName) {
+    warning.textContent = "Add a short name for the item, like \"Blue rain jacket\".";
+    warning.hidden = false;
+    elementById("item-name-input").focus();
+    return;
+  }
+  if (!draft.deadlineDate) {
+    warning.textContent = "Pick a return-by date so nobody misses it.";
+    warning.hidden = false;
+    return;
+  }
+  const possibleDuplicate = applicationState.returnRecords.find(record => record.id !== draft.id && record.status === STATUS.toReturn &&
+    ((draft.codeText && record.codeText === draft.codeText) || (draft.orderNumber && record.orderNumber === draft.orderNumber && String(record.itemName).toLowerCase() === draft.itemName.toLowerCase())));
+  if (possibleDuplicate && !draft.duplicateAcknowledged) {
+    warning.textContent = "This looks like \"" + possibleDuplicate.itemName + "\", which is already on the list. Tap Save again if it's a different return.";
+    warning.hidden = false;
+    draft.duplicateAcknowledged = true;
+    return;
+  }
+
+  const saveButton = elementById("save-return-button");
+  saveButton.disabled = true;
+  saveButton.textContent = draft.pendingImage && draft.pendingImage.status === "ready" ? "Uploading the picture" : "Saving";
+  try {
+    if (draft.pendingImage && draft.pendingImage.status === "ready" && !applicationState.isShowingExamples) {
+      draft.codeImageFileId = await uploadPicture(draft.pendingImage.originalBlob, draft.itemName + " screenshot.jpg");
+      draft.codeCropFileId = draft.pendingImage.cropBlob ? await uploadPicture(draft.pendingImage.cropBlob, draft.itemName + " code.png") : "";
+    }
+    await saveRecord(cleanRecordForSaving(draft));
+    closeSheets();
+    showToast(draft.isEditing ? "Saved" : "Added. Both phones can see it now.");
+  } catch (error) {
+    warning.textContent = "Couldn't save: " + (error.message || "please try again") + ".";
+    warning.hidden = false;
+  } finally {
+    saveButton.disabled = false;
+    saveButton.textContent = draft.isEditing ? "Save changes" : "Save return";
+  }
+});
+
+/** Keeps only the columns that exist on the Sheet. Must match RETURN_FIELDS in apps-script/Code.gs. */
+const RETURN_FIELDS = [
+  "id", "status", "itemName", "storeName", "dropOffPlace", "deadlineDate", "deadlineIsEstimate",
+  "orderNumber", "refundAmount", "bringItems", "assignedTo", "notes",
+  "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
+  "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
+  "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate"
+];
+function cleanRecordForSaving(draft) {
+  const record = {};
+  RETURN_FIELDS.forEach(field => { if (draft[field] !== undefined) record[field] = draft[field]; });
+  if (applicationState.isShowingExamples) { record.localImageUrl = draft.localImageUrl; record.localCropUrl = draft.localCropUrl; }
+  if (!record.createdAt) record.createdAt = Date.now();
+  if (!record.addedBy) record.addedBy = applicationState.personName;
+  record.updatedAt = Date.now();
+  record.updatedBy = applicationState.personName;
+  return record;
+}
+
+/* =========================================================================
+   Detail sheet
+   ========================================================================= */
+function openDetail(recordId) {
+  applicationState.openDetailId = recordId;
+  renderDetail();
+  openSheetWithBackButton("detail-sheet");
+}
+
+/** A Google Calendar link for an all-day reminder two days before the deadline. */
+function googleCalendarLink(record) {
+  const reminderDate = dateStringToLocalDate(record.deadlineDate);
+  reminderDate.setDate(reminderDate.getDate() - 2);
+  const dayAfter = new Date(reminderDate);
+  dayAfter.setDate(dayAfter.getDate() + 1);
+  const compact = date => dateToDateString(date).replaceAll("-", "");
+  const parameters = new URLSearchParams({
+    action: "TEMPLATE",
+    text: "Return " + record.itemName + (record.storeName ? " (" + record.storeName + ")" : ""),
+    dates: compact(reminderDate) + "/" + compact(dayAfter),
+    details: "Return by " + friendlyDate(record.deadlineDate) + (record.dropOffPlace ? " at " + record.dropOffPlace : "") + ". Open the Returns app for the code.",
+    location: record.dropOffPlace || ""
+  });
+  return "https://calendar.google.com/calendar/render?" + parameters.toString();
+}
+
+function renderDetail() {
+  const record = applicationState.returnRecords.find(existing => existing.id === applicationState.openDetailId);
+  if (!record) { closeSheets(); return; }
+  elementById("detail-store").textContent = record.storeName || "Store not set";
+  elementById("detail-item").textContent = record.itemName;
+  const statusLine = elementById("detail-status");
+  statusLine.className = "status-line";
+  if (record.status === STATUS.toReturn) statusLine.textContent = deadlineInWords(record.deadlineDate) + ", return by " + friendlyDate(record.deadlineDate) + (record.deadlineIsEstimate ? " (estimated)" : "");
+  else if (record.status === STATUS.returned) statusLine.textContent = "Returned " + friendlyDate(record.returnedOn) + (record.returnedBy ? " by " + displayPerson(record.returnedBy).replace(/^You$/, "you") : "") + ". Waiting for the refund.";
+  else if (record.status === STATUS.refunded) { statusLine.textContent = "Refunded " + (record.refundedOn ? friendlyDate(record.refundedOn) : ""); statusLine.classList.add("good"); }
+  else statusLine.textContent = "Decided to keep it";
+
+  const picture = record.status === STATUS.toReturn ? codePictureHtml(record, "large") : "";
+  elementById("detail-code").innerHTML = picture ? '<div class="code-panel">' + picture + "</div>"
+    : (record.status === STATUS.toReturn ? '<div class="warning">No code yet. Start the return in the store\'s app, screenshot the code, then tap Edit and add it.</div>' : "");
+
+  const facts = [
+    ["Drop off at", record.dropOffPlace],
+    ["Order number", record.orderNumber],
+    ["Refund", formatMoney(record.refundAmount)],
+    ["Taking it", record.assignedTo ? displayPerson(record.assignedTo) : "Either of you"],
+    ["Added by", record.importedFromGmail ? "The daily Gmail check" : displayPerson(record.addedBy)],
+    ["Reminder", record.calendarEventDate ? "On the Family calendar, " + friendlyDate(record.calendarEventDate) : ""],
+    ["Notes", record.notes]
+  ].filter(([, value]) => value);
+  elementById("detail-facts").innerHTML = facts.map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("");
+  elementById("detail-bring").innerHTML = (record.bringItems || []).map(item => "<li>Bring: " + escapeHtml(item) + "</li>").join("");
+
+  const actions = [];
+  if (record.status === STATUS.toReturn) {
+    actions.push('<button type="button" class="green-button wide" data-action="mark-returned">Mark as returned</button>');
+    if (record.deadlineDate && !record.calendarEventId) actions.push('<a class="button wide" target="_blank" rel="noopener" href="' + escapeHtml(googleCalendarLink(record)) + '">Add reminder to Google Calendar</a>');
+    actions.push('<button type="button" data-action="edit">Edit</button>');
+    actions.push('<button type="button" data-action="keep">Keep it instead</button>');
+  } else if (record.status === STATUS.returned) {
+    actions.push('<button type="button" class="green-button wide" data-action="mark-refunded">Refund arrived</button>');
+    actions.push('<button type="button" data-action="add-receipt">' + (record.receiptImageFileId ? "Replace receipt photo" : "Add receipt photo") + "</button>");
+    actions.push('<button type="button" data-action="undo-returned">Not returned yet</button>');
+  } else {
+    actions.push('<button type="button" data-action="reopen">Put back on the list</button>');
+    actions.push('<button type="button" data-action="edit">Edit</button>');
+  }
+  if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) actions.push('<a class="button wide" target="_blank" rel="noopener" href="' + escapeHtml(record.sourceEmailUrl) + '">Open the email</a>');
+  actions.push('<button type="button" class="danger wide" data-action="delete">Delete</button>');
+  elementById("detail-actions").innerHTML = actions.join("");
+  elementById("detail-confirm").hidden = true;
+
+  const receiptUrl = record.localReceiptUrl || applicationState.pictureUrls[record.receiptImageFileId];
+  if (record.receiptImageFileId && !receiptUrl) ensurePictureLoaded(record.receiptImageFileId);
+  elementById("detail-receipt").innerHTML = receiptUrl ? '<p class="label" style="margin-top:20px">Return receipt</p><div class="code-panel"><img alt="Return receipt" src="' + escapeHtml(receiptUrl) + '"></div>' : "";
+}
+
+const receiptInput = document.createElement("input");
+receiptInput.type = "file";
+receiptInput.accept = "image/*";
+receiptInput.addEventListener("change", async () => {
+  const file = receiptInput.files && receiptInput.files[0];
+  const recordId = applicationState.openDetailId;
+  receiptInput.value = "";
+  if (!file || !recordId) return;
+  showToast("Saving the receipt");
+  try {
+    const { image, objectUrl } = await loadImageFromBlob(file);
+    if (applicationState.isShowingExamples) await updateRecord(recordId, { localReceiptUrl: objectUrl });
+    else await updateRecord(recordId, { receiptImageFileId: await uploadPicture(await shrinkImage(image, 1400), "receipt.jpg") });
+    showToast("Receipt saved");
+  } catch (error) {
+    showToast("Couldn't save the receipt photo");
+  }
+});
+
+elementById("detail-actions").addEventListener("click", async event => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const recordId = applicationState.openDetailId;
+  const record = applicationState.returnRecords.find(existing => existing.id === recordId);
+  if (!record) return;
+  const action = button.dataset.action;
+  try {
+    if (action === "mark-returned") { await updateRecord(recordId, { status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName }); showToast("Marked as returned. Watching for the refund."); }
+    else if (action === "mark-refunded") { await updateRecord(recordId, { status: STATUS.refunded, refundedOn: todayAsDateString() }); showToast("Refund noted. All done."); }
+    else if (action === "undo-returned" || action === "reopen") { await updateRecord(recordId, { status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }); }
+    else if (action === "keep") { await updateRecord(recordId, { status: STATUS.kept }); showToast("Off the list"); }
+    else if (action === "edit") { openAddSheet(record); }
+    else if (action === "add-receipt") { receiptInput.click(); }
+    else if (action === "delete") {
+      // Two taps to delete, so nothing disappears by accident.
+      const confirmBox = elementById("detail-confirm");
+      confirmBox.innerHTML = "<p>Delete \"" + escapeHtml(record.itemName) + "\" for both of you? This can't be undone.</p><div class=\"action-grid\"><button type=\"button\" id=\"confirm-delete-button\" class=\"danger\">Delete it</button><button type=\"button\" id=\"cancel-delete-button\">Keep it</button></div>";
+      confirmBox.hidden = false;
+      elementById("cancel-delete-button").addEventListener("click", () => { confirmBox.hidden = true; });
+      elementById("confirm-delete-button").addEventListener("click", async () => {
+        try { await deleteRecord(recordId); closeSheets(); showToast("Deleted"); }
+        catch (error) { showToast("Couldn't delete: " + error.message); syncFromSheet(); }
+      });
+    }
+  } catch (error) {
+    showToast("Couldn't save. Check your signal and try again.");
+    syncFromSheet();
+  }
+});
+
+/* =========================================================================
+   In-store mode: one big code at a time
+   ========================================================================= */
+let screenWakeLock = null;
+async function keepScreenOn() {
+  try { if ("wakeLock" in navigator) screenWakeLock = await navigator.wakeLock.request("screen"); } catch (error) { screenWakeLock = null; }
+}
+function releaseScreenWakeLock() {
+  if (screenWakeLock) { screenWakeLock.release().catch(() => {}); screenWakeLock = null; }
+}
+const storeSession = { placeName: null, queueIds: [], position: 0, returnedIds: [], skippedIds: [], showOriginal: false };
+
+function openStoreMode() {
+  storeSession.placeName = null;
+  renderStorePlacePicker();
+  openSheetWithBackButton("store-sheet");
+  keepScreenOn();
+}
+function renderStorePlacePicker() {
+  const toReturn = groupReturns(applicationState.returnRecords).toReturn;
+  const content = elementById("store-content");
+  if (!toReturn.length) {
+    content.innerHTML = '<div class="sheet-head"><h1>Nothing to return</h1><button type="button" class="text-button" id="store-close-button">Close</button></div><p class="soft" style="margin-top:8px">Everything is done. Nice.</p>';
+    elementById("store-close-button").addEventListener("click", () => closeSheets());
+    return;
+  }
+  const countsByPlace = {};
+  toReturn.forEach(record => { const place = record.dropOffPlace || "Anywhere"; countsByPlace[place] = (countsByPlace[place] || 0) + 1; });
+  const places = Object.entries(countsByPlace).sort((first, second) => second[1] - first[1]);
+  content.innerHTML = '<div class="sheet-head"><h1>Where are you?</h1><button type="button" class="text-button" id="store-close-button">Close</button></div>' +
+    '<p class="soft" style="margin-top:8px">Tap the place. Each code shows one at a time, big enough to scan.</p>' +
+    '<div class="place-list">' + places.map(([place, count]) => '<button type="button" data-place="' + escapeHtml(place) + '"><span>' + escapeHtml(place) + "</span><span>" + count + "</span></button>").join("") +
+    '<button type="button" data-place="__everything" style="background:#eceef0;color:#15181b"><span>Show me everything</span><span>' + toReturn.length + "</span></button></div>";
+  elementById("store-close-button").addEventListener("click", () => closeSheets());
+  content.querySelectorAll("[data-place]").forEach(button => button.addEventListener("click", () => startStoreQueue(button.dataset.place)));
+}
+function startStoreQueue(placeName) {
+  const toReturn = groupReturns(applicationState.returnRecords).toReturn;
+  storeSession.placeName = placeName;
+  storeSession.queueIds = toReturn.filter(record => placeName === "__everything" || (record.dropOffPlace || "Anywhere") === placeName).map(record => record.id);
+  storeSession.position = 0;
+  storeSession.returnedIds = [];
+  storeSession.skippedIds = [];
+  storeSession.showOriginal = false;
+  renderStoreCard();
+}
+function renderStoreCard() {
+  const content = elementById("store-content");
+  if (storeSession.position >= storeSession.queueIds.length) { renderStoreSummary(); return; }
+  const record = applicationState.returnRecords.find(existing => existing.id === storeSession.queueIds[storeSession.position]);
+  if (!record) { storeSession.position += 1; renderStoreCard(); return; }
+  const picture = codePictureHtml(record, "large");
+  const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
+  const fallbackText = record.orderNumber ? "Order " + record.orderNumber : "No code saved. Give the cashier the item and receipt.";
+  const codeHtml = storeSession.showOriginal && hasOriginal ? originalScreenshotHtml(record) : (picture || '<div class="big-text">' + escapeHtml(fallbackText) + "</div>");
+  content.innerHTML =
+    '<div class="sheet-head"><span class="store-count">' + (storeSession.position + 1) + " of " + storeSession.queueIds.length + (storeSession.placeName !== "__everything" ? " at " + escapeHtml(storeSession.placeName) : "") + '</span><button type="button" class="text-button" id="store-exit-button">Finish</button></div>' +
+    '<p class="store-item">' + escapeHtml(record.itemName) + "</p>" +
+    '<p class="soft">' + escapeHtml(record.storeName || "") + (record.deadlineDate ? " · " + escapeHtml(deadlineInWords(record.deadlineDate)) : "") + "</p>" +
+    '<div class="code-panel">' + codeHtml + "</div>" +
+    (record.orderNumber && picture ? '<p class="store-order" style="margin-top:8px">' + escapeHtml(record.orderNumber) + "</p>" : "") +
+    ((record.bringItems || []).length ? '<ul class="bring">' + record.bringItems.map(item => "<li>" + escapeHtml(item) + "</li>").join("") + "</ul>" : "") +
+    (record.notes ? '<p style="margin-top:10px"><b>Note:</b> ' + escapeHtml(record.notes) + "</p>" : "") +
+    '<div class="store-buttons"><button type="button" id="store-skip-button">Skip</button><button type="button" class="green-button" id="store-done-button">Returned ✓</button></div>' +
+    (hasOriginal && picture ? '<button type="button" class="text-button" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Code won't scan? Show the original screenshot") + "</button>" : "");
+  elementById("store-exit-button").addEventListener("click", () => { storeSession.position = storeSession.queueIds.length; renderStoreSummary(); });
+  elementById("store-skip-button").addEventListener("click", () => { storeSession.skippedIds.push(record.id); storeSession.position += 1; storeSession.showOriginal = false; renderStoreCard(); });
+  elementById("store-done-button").addEventListener("click", async () => {
+    storeSession.returnedIds.push(record.id);
+    storeSession.position += 1;
+    storeSession.showOriginal = false;
+    try { await updateRecord(record.id, { status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName }); }
+    catch (error) { showToast("Couldn't save \"" + record.itemName + "\". Mark it returned from the list later."); }
+    renderStoreCard();
+  });
+  const originalButton = elementById("store-original-button");
+  if (originalButton) originalButton.addEventListener("click", () => { storeSession.showOriginal = !storeSession.showOriginal; renderStoreCard(); });
+}
+function renderStoreSummary() {
+  const content = elementById("store-content");
+  const notDone = storeSession.queueIds.filter(recordId => !storeSession.returnedIds.includes(recordId));
+  const namesOf = ids => ids.map(recordId => (applicationState.returnRecords.find(record => record.id === recordId) || {}).itemName).filter(Boolean);
+  content.innerHTML = '<div class="sheet-head"><h1>' + storeSession.returnedIds.length + " returned</h1></div>" +
+    (storeSession.returnedIds.length ? '<p style="margin-top:8px">' + namesOf(storeSession.returnedIds).map(escapeHtml).join(", ") + ". Both phones now show these as waiting for a refund.</p>" : "") +
+    (notDone.length ? '<div class="warning">Still to return: ' + namesOf(notDone).map(escapeHtml).join(", ") + ".</div>" : "") +
+    '<p class="soft" style="margin-top:16px">Got a paper receipt? Open the item from the list and add a photo of it.</p>' +
+    '<div class="store-buttons" style="grid-template-columns:minmax(0,1fr)"><button type="button" class="green-button" id="store-finish-button">Done</button></div>';
+  elementById("store-finish-button").addEventListener("click", () => closeSheets());
+  storeSession.placeName = null;
+  releaseScreenWakeLock();
+}
+
+/* =========================================================================
+   Settings and help
+   ========================================================================= */
+const HELP_STEPS = [
+  { title: "When you start a return", text: ["Screenshot the code (power and volume down). In the screenshot preview tap Share, then Returns.", "Or open Returns, tap Add a return, and pick the screenshot."] },
+  { title: "At the store", text: ["Tap I'm at the store, pick the place, show each code, tap Returned ✓.", "The screen stays on while codes are showing."] },
+  { title: "When the refund lands", text: ["Open the item and tap Refund arrived. If a refund is 10 days late, the item says so."] },
+  { title: "Reminders", text: ["Each evening a check reads Dave's Gmail for new returns and puts deadlines on the Family Google Calendar, two days early."] }
+];
+function openSettings() {
+  const connection = applicationState.connection;
+  elementById("settings-facts").innerHTML = [
+    ["This phone", applicationState.personName || "No name yet"],
+    ["Connected", connection ? "Yes, to the Family Returns Sheet" : (applicationState.isShowingExamples ? "No, showing examples" : "No")],
+    ["Last update", applicationState.lastSyncedAt ? new Date(applicationState.lastSyncedAt).toLocaleString() : "Not yet"]
+  ].map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("");
+  elementById("setup-steps").innerHTML = HELP_STEPS.map(step => "<li><div><h3>" + escapeHtml(step.title) + "</h3>" + step.text.map(line => "<p>" + escapeHtml(line) + "</p>").join("") + "</div></li>").join("");
+  openSheetWithBackButton("setup-sheet");
+}
+elementById("open-setup-button").addEventListener("click", openSettings);
+elementById("change-person-button").addEventListener("click", openPersonSheet);
+elementById("refresh-button").addEventListener("click", async () => { await syncFromSheet(); showToast(applicationState.syncProblem ? "Couldn't refresh" : "Up to date"); });
+elementById("disconnect-button").addEventListener("click", () => {
+  writeStorage(STORAGE_KEYS.connection, null);
+  writeStorage(STORAGE_KEYS.cachedReturns, null);
+  applicationState.connection = null;
+  applicationState.returnRecords = [];
+  applicationState.hasLoadedOnce = false;
+  openSheet("connect-sheet");
+});
+
+/* =========================================================================
+   Install to home screen
+   ========================================================================= */
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  elementById("install-banner").hidden = false;
+});
+elementById("install-button").addEventListener("click", async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice.catch(() => null);
+  deferredInstallPrompt = null;
+  elementById("install-banner").hidden = true;
+});
+window.addEventListener("appinstalled", () => { elementById("install-banner").hidden = true; });
+
+/* =========================================================================
+   Screenshots shared from Android's Share menu
+   The service worker keeps the shared picture in a cache, then opens #add-shared.
+   ========================================================================= */
+async function takeSharedPicture() {
+  try {
+    const cache = await caches.open("family-returns-shared");
+    const response = await cache.match("shared-image");
+    if (!response) return;
+    const blob = await response.blob();
+    await cache.delete("shared-image");
+    openAddSheet(null);
+    takePictureIntoDraft(blob);
+  } catch (error) {
+    showToast("Couldn't open the shared picture");
+  }
+}
+
+/* =========================================================================
+   Start-up and routes
+   #add, #store and #settings open straight to that screen (for shortcuts).
+   ========================================================================= */
+function routeFromHash() {
+  const route = location.hash.replace("#", "");
+  if (route.startsWith("connect=")) return;
+  if (route === "add-shared") takeSharedPicture();
+  else if (route === "add") openAddSheet(null);
+  else if (route === "store") openStoreMode();
+  else if (route === "settings") openSettings();
+}
+
+function start() {
+  applicationState.personName = readStorage(STORAGE_KEYS.personName, "");
+  applicationState.connection = readStorage(STORAGE_KEYS.connection, null);
+  applicationState.returnRecords = readStorage(STORAGE_KEYS.cachedReturns, []);
+  renderHome();
+
+  const connectionFromLink = parseConnectText(location.hash);
+  if (connectionFromLink) { connectWith(connectionFromLink); return; }
+  if (!applicationState.connection) { openSheet("connect-sheet"); return; }
+  if (!applicationState.personName) openPersonSheet();
+
+  syncFromSheet().then(routeFromHash);
+  preloadPicturesForOpenReturns();
+}
+
+// Keep both phones in step: refresh when the app comes back and every 30 seconds while open.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncFromSheet(); });
+setInterval(() => { if (document.visibilityState === "visible") syncFromSheet(); }, SYNC_EVERY_MILLISECONDS);
+window.addEventListener("hashchange", routeFromHash);
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(() => { /* works without it, just not offline */ });
+elementById("add-return-button").addEventListener("click", () => openAddSheet(null));
+elementById("store-mode-button").addEventListener("click", openStoreMode);
+
+start();
+})();
