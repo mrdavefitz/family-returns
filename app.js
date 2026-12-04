@@ -490,7 +490,7 @@ function renderHome() {
       const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
       html += '<h2 class="person-heading"><span class="person-dot">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
         ' <span class="count">' + records.length + "</span>" + (surpriseCount ? '<span class="chip surprise" style="margin:0 0 0 auto">' + ICONS.gift + " " + plural(surpriseCount, "surprise") + "</span>" : "") + "</h2>" +
-        '<div class="list">' + records.map(rowHtml).join("") + "</div>";
+        placeGroupsHtml(records);
     });
     if (!owners.length) html += '<div class="list"><div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">Nothing to return</div><div class="meta">Returned items stay here until the money is back</div></div><div class="row-end mono soft">0</div></div></div>';
     if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"list\">" + finished.map(rowHtml).join("") + "</div></details>";
@@ -532,6 +532,25 @@ function renderNeedsYou(isLoading) {
   }));
 }
 
+/**
+ * One person's returns, indented under their name and split by where each one goes back
+ * (UPS Store, FedEx, Same store…), so one trip's returns sit together. Returns already handed in are last.
+ */
+function placeGroupsHtml(records) {
+  const toReturn = records.filter(record => record.status === STATUS.toReturn);
+  const waiting = records.filter(record => record.status !== STATUS.toReturn);
+  // "Same store" means back to the shop it came from, so those group by the shop's name.
+  const placeOf = record => record.dropOffPlace === "Same store" && record.storeName ? record.storeName + " store" : (record.dropOffPlace || "Drop-off not set");
+  const places = [];
+  toReturn.forEach(record => { if (!places.includes(placeOf(record))) places.push(placeOf(record)); });
+  const groupHtml = (label, icon, groupRecords) => '<div class="place-group"><h3 class="place-heading">' + icon + "<span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.length + "</span></h3>" +
+    '<div class="list">' + groupRecords.map(rowHtml).join("") + "</div></div>";
+  let html = '<div class="person-groups">';
+  places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place)); });
+  if (waiting.length) html += groupHtml("Waiting for the refund", ICONS.money, waiting);
+  return html + "</div>";
+}
+
 /** One 64px row in the list: tile, item and store, then the date on the right. */
 function rowHtml(record) {
   let rowClass = "";
@@ -542,7 +561,7 @@ function rowHtml(record) {
     if (isLate(record)) rowClass = "fault"; else if (isUrgent(record)) rowClass = "caution";
     // A saved code makes the tile solid: this return is ready for the store.
     if (hasCode(record)) tileHtml = '<div class="tile solid">' + ICONS.code + "</div>";
-    detailParts.push(record.dropOffPlace || "anywhere");
+    // The drop-off place is the group heading above the row, so the row doesn't repeat it.
     if (record.assignedTo) detailParts.push(displayPerson(record.assignedTo) + (record.assignedTo === applicationState.personName ? " are" : " is") + " taking it");
     endHtml = record.deadlineDate ? '<div class="mono">' + escapeHtml(shortDate(record.deadlineDate)) + '</div><div class="meta">' + escapeHtml(deadlineInWords(record.deadlineDate).replace(" left", "")) + "</div>" : '<div class="meta">No deadline</div>';
   } else if (record.status === STATUS.returned) {

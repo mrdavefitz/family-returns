@@ -262,3 +262,10 @@ ol.setup p+p{margin-top:4px}
 .surprise-toggle .switch{min-width:48px;padding:8px 12px;border-radius:999px;background:var(--sunk);box-shadow:var(--sunken);font:600 13px/1 var(--font-text);text-align:center}
 .surprise-toggle.on .switch{background:var(--info-mid);color:#16171a;box-shadow:var(--raised)}
 .email-frame{display:block;width:100%;height:calc(100vh - 140px);border:0;border-radius:16px;background:#fff;box-shadow:var(--raised);margin-top:16px}
+
+/* ------------------------------------------------------------------ Grouped by drop-off place, under each person */
+.person-groups{margin-left:16px}
+.place-group + .place-group{margin-top:16px}
+.place-heading{display:flex;align-items:center;gap:8px;margin:8px 0;font:500 13px/1.3 var(--font-text);color:var(--muted)}
+.place-heading svg{width:16px;height:16px;color:var(--returns-deep)}
+.place-heading .count{margin-left:auto}
