@@ -27,7 +27,8 @@ const SYNC_EVERY_MILLISECONDS = 30000;
 const STORAGE_KEYS = {
   connection: "family-returns-connection",   // { scriptUrl, householdKey }
   personName: "family-returns-person-name",  // who uses this phone
-  cachedReturns: "family-returns-cached-list" // last list seen, for a fast and offline start
+  cachedReturns: "family-returns-cached-list", // last list seen, for a fast and offline start
+  installDone: "family-returns-install-done"    // "yes" once this phone installed the app or said not now
 };
 
 /* ---------- Application state ---------- */
@@ -1025,19 +1026,43 @@ elementById("disconnect-button").addEventListener("click", () => {
    Install to home screen
    ========================================================================= */
 let deferredInstallPrompt = null;
+
+/** True when the app is running from its home-screen icon rather than inside a Chrome tab. */
+function isRunningAsInstalledApp() {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.matchMedia("(display-mode: minimal-ui)").matches
+    || window.navigator.standalone === true;
+}
+
+/** Remembers that this phone no longer needs the install banner, then hides it. */
+function stopOfferingInstall() {
+  try { localStorage.setItem(STORAGE_KEYS.installDone, "yes"); } catch (storageError) { /* private mode: just hide it */ }
+  deferredInstallPrompt = null;
+  elementById("install-banner").hidden = true;
+}
+
+/** The banner shows only in a Chrome tab, only when Chrome offers to install, and only until installed or dismissed. */
+function shouldOfferInstall() {
+  if (isRunningAsInstalledApp()) return false;
+  try { return localStorage.getItem(STORAGE_KEYS.installDone) !== "yes"; } catch (storageError) { return true; }
+}
+
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
+  if (!shouldOfferInstall()) return;
   deferredInstallPrompt = event;
   elementById("install-banner").hidden = false;
 });
 elementById("install-button").addEventListener("click", async () => {
-  if (!deferredInstallPrompt) return;
+  if (!deferredInstallPrompt) { stopOfferingInstall(); return; }
   deferredInstallPrompt.prompt();
   await deferredInstallPrompt.userChoice.catch(() => null);
-  deferredInstallPrompt = null;
-  elementById("install-banner").hidden = true;
+  stopOfferingInstall();
 });
-window.addEventListener("appinstalled", () => { elementById("install-banner").hidden = true; });
+elementById("install-not-now-button").addEventListener("click", stopOfferingInstall);
+window.addEventListener("appinstalled", stopOfferingInstall);
+// Opening from the home-screen icon counts as installed, even if it was added another way.
+if (isRunningAsInstalledApp()) stopOfferingInstall();
 
 /* =========================================================================
    Screenshots shared from Android's Share menu
