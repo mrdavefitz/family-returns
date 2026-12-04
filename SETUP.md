@@ -12,6 +12,8 @@ The app's code is in https://github.com/mrdavefitz/family-returns . GitHub only 
 
 ## Part 1. Make the shared Sheet (Dave, on a computer, about 8 minutes)
 
+**Already done for you (December 4, 2026).** The Sheet, the Apps Script and the web app are set up, and the connect link is on the **Setup** tab. Skip to Part 2. The steps below are here in case you ever need to redo it.
+
 1. Open the **Family Returns** Sheet in your Drive: https://docs.google.com/spreadsheets/d/1ID-42hxFTTkdmWCFpjjVnZMFqHHQRqD-uuOt1E6gOa8/edit . Claude already made it, with your open returns on the Returns tab.
 2. Leave the Returns tab's header row as it is; the app and the daily Gmail check rely on it.
 3. Menu **Extensions > Apps Script**. A code editor opens in a new tab.
@@ -29,7 +31,7 @@ The app's code is in https://github.com/mrdavefitz/family-returns . GitHub only 
    - Execute as: **Me**.
    - Who has access: **Anyone**. (The household key still guards every request.)
    - Click **Deploy**, then **Done**.
-8. Back in the function list pick **showConnectLink** and click **Run**.
+8. Click **Deploy > Manage deployments** and copy the **Web app URL** (it ends in `/exec`). In `Code.gs`, paste it between the quotes of `WEB_APP_ADDRESS_IN_CODE`, and save. Then in the function list pick **showConnectLink** and click **Run**.
 9. Go back to the Sheet tab. A new **Setup** tab holds the **connect link** in cell A2. This link is the key to your list, so only send it to your wife.
 
 ## Part 2. Dave's phone (about 3 minutes)

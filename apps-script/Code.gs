@@ -24,6 +24,11 @@ const APP_ADDRESS = "https://mrdavefitz.github.io/family-returns/";
 /** Filled in when Claude creates the script for you; left empty here, setUp() stores them instead. */
 const SPREADSHEET_ID_IN_CODE = "";
 const HOUSEHOLD_KEY_IN_CODE = "";
+/**
+ * The web app's public address, ending in /exec (Deploy > Manage deployments shows it).
+ * Not secret. If left empty, showConnectLink asks Apps Script, which only works when it returns the /exec address.
+ */
+const WEB_APP_ADDRESS_IN_CODE = "";
 
 const RETURNS_SHEET_NAME = "Returns";
 const SETUP_SHEET_NAME = "Setup";
@@ -79,8 +84,12 @@ function setUp() {
 
 /** Writes the link that connects a phone to this Sheet onto the Setup tab. Run after deploying. */
 function showConnectLink() {
-  const webAppAddress = ScriptApp.getService().getUrl();
+  const webAppAddress = WEB_APP_ADDRESS_IN_CODE || ScriptApp.getService().getUrl();
   if (!webAppAddress) throw new Error("Deploy the web app first (Deploy > New deployment > Web app).");
+  // The /dev address only works for the owner while signed in, so the phones would be refused.
+  if (!/\/exec$/.test(webAppAddress)) {
+    throw new Error("Put the web app address ending in /exec (Deploy > Manage deployments) into WEB_APP_ADDRESS_IN_CODE, save, and run again.");
+  }
   const householdKey = HOUSEHOLD_KEY_IN_CODE || PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
   const connectionText = Utilities.base64EncodeWebSafe(JSON.stringify({ scriptUrl: webAppAddress, householdKey: householdKey }));
   const connectLink = APP_ADDRESS + "#connect=" + connectionText;
