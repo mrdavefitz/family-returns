@@ -136,7 +136,10 @@ function headersOf(message) {
 /** Finds the first part of the given type anywhere in the message and decodes it. */
 function bodyOfType(part, mimeType) {
   if (part.mimeType === mimeType && part.body && part.body.data) {
-    return Utilities.newBlob(Utilities.base64DecodeWebSafe(part.body.data)).getDataAsString("UTF-8");
+    // The Gmail service hands over the body as bytes; the plain Gmail API as URL-safe base64 text.
+    const data = part.body.data;
+    const bytes = Array.isArray(data) ? data : Utilities.base64DecodeWebSafe(String(data).replace(/=+$/, "") + "===".slice((String(data).replace(/=+$/, "").length + 3) % 4));
+    return Utilities.newBlob(bytes).getDataAsString("UTF-8");
   }
   for (const childPart of part.parts || []) {
     const found = bodyOfType(childPart, mimeType);
