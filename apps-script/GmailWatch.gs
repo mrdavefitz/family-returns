@@ -20,8 +20,8 @@
 const GMAIL_SEARCH =
   'newer_than:3d -in:spam -in:trash (subject:(return OR "drop off" OR "drop-off" OR RMA) OR "return label" OR "return code" OR "drop off by")';
 const MINUTES_BETWEEN_CHECKS = 5;
-const HANDLED_THREADS_PROPERTY = "GMAIL_WATCH_HANDLED_THREADS";
-const HANDLED_THREADS_TO_REMEMBER = 300;
+const HANDLED_MESSAGES_PROPERTY = "GMAIL_WATCH_HANDLED_MESSAGES";
+const HANDLED_MESSAGES_TO_REMEMBER = 500;
 
 /** Subjects that mean a return was started and something has to go back. */
 const RETURN_STARTED_SUBJECT = /(return (request )?(is |has been )?(confirmed|started|created|initiated|approved|accepted|submitted))|return (label|code|request)|drop.?off|ready to (ship|drop)|your return/i;
@@ -51,39 +51,50 @@ function stopWatchingGmail() {
     .forEach(trigger => ScriptApp.deleteTrigger(trigger));
 }
 
-/** The 5-minute check. Each new return email becomes a row; each thread is only handled once. */
+/**
+ * The 5-minute check. Each new return email becomes a row, and each email is only handled once.
+ * Gmail often groups several return emails into one conversation (two items started a few minutes apart),
+ * so every message is read on its own, not just the newest.
+ */
 function checkGmailForReturns() {
   const properties = PropertiesService.getScriptProperties();
-  const handledThreadIds = JSON.parse(properties.getProperty(HANDLED_THREADS_PROPERTY) || "[]");
+  const handledMessageIds = JSON.parse(properties.getProperty(HANDLED_MESSAGES_PROPERTY) || "[]");
   const threadList = Gmail.Users.Threads.list("me", { q: GMAIL_SEARCH, maxResults: 25 });
-  const threads = (threadList && threadList.threads) || [];
+  const threadSummaries = (threadList && threadList.threads) || [];
 
-  threads.forEach(threadSummary => {
-    if (handledThreadIds.indexOf(threadSummary.id) >= 0) return;
-    try {
-      const returnRecord = returnFromThread(threadSummary.id);
-      if (returnRecord) {
-        const outcome = importFromEmail(returnRecord);
-        Logger.log(outcome.result + ": " + returnRecord.itemName + " (" + returnRecord.storeName + ")");
+  threadSummaries.forEach(threadSummary => {
+    let thread;
+    try { thread = Gmail.Users.Threads.get("me", threadSummary.id, { format: "full" }); }
+    catch (error) { Logger.log("Couldn't open thread " + threadSummary.id + ": " + error); return; }
+    thread.messages.forEach((message, messageIndex) => {
+      if (handledMessageIds.indexOf(message.id) >= 0) return;
+      try {
+        const returnRecord = returnFromMessage(message, thread.id, messageIndex);
+        if (returnRecord) {
+          const outcome = importFromEmail(returnRecord);
+          Logger.log(outcome.result + ": " + returnRecord.itemName + " (" + returnRecord.storeName + ", order " + returnRecord.orderNumber + ")");
+        }
+        handledMessageIds.push(message.id);
+      } catch (error) {
+        // Left unhandled on purpose, so the next check tries this email again.
+        Logger.log("Couldn't read message " + message.id + ": " + error);
       }
-      handledThreadIds.push(threadSummary.id);
-    } catch (error) {
-      // Left unhandled on purpose, so the next check tries this email again.
-      Logger.log("Couldn't read thread " + threadSummary.id + ": " + error);
-    }
+    });
   });
 
-  properties.setProperty(HANDLED_THREADS_PROPERTY, JSON.stringify(handledThreadIds.slice(-HANDLED_THREADS_TO_REMEMBER)));
+  properties.setProperty(HANDLED_MESSAGES_PROPERTY, JSON.stringify(handledMessageIds.slice(-HANDLED_MESSAGES_TO_REMEMBER)));
 }
 
 /* ------------------------------------------------------------------------- */
 /* Reading one email                                                         */
 /* ------------------------------------------------------------------------- */
 
-/** Builds a return from the newest message in a thread, or answers null when it isn't a started return. */
-function returnFromThread(threadId) {
-  const thread = Gmail.Users.Threads.get("me", threadId, { format: "full" });
-  const message = thread.messages[thread.messages.length - 1];
+/**
+ * Builds a return from one email, or answers null when it isn't a started return.
+ * The first email in a conversation gets the id "gmail-" + the conversation id, the same id the daily
+ * Claude check uses; later emails in the same conversation use their own message id.
+ */
+function returnFromMessage(message, threadId, messageIndex) {
   const headers = headersOf(message);
   const subject = headers.subject || "";
   if (!RETURN_STARTED_SUBJECT.test(subject) || NOT_A_NEW_RETURN_SUBJECT.test(subject)) return null;
@@ -100,7 +111,7 @@ function returnFromThread(threadId) {
   const now = Date.now();
 
   return {
-    id: "gmail-" + threadId,
+    id: "gmail-" + (messageIndex === 0 ? threadId : message.id),
     status: "toReturn",
     itemName: itemName,
     storeName: storeName,
@@ -108,13 +119,13 @@ function returnFromThread(threadId) {
     deadlineDate: deadline.date,
     deadlineIsEstimate: deadline.isEstimate,
     orderNumber: orderNumberFrom(text),
-    refundAmount: "",
+    refundAmount: refundAmountFrom(text),
     bringItems: ["The item"],
     assignedTo: "",
     notes: "Added from Gmail" + (qrCodeAddress ? " with the return code." : ". Open the store's app for the QR code, screenshot it, and share it to Returns."),
     codeFormat: "",
     codeText: "",
-    codeImageFileId: qrCodeAddress ? saveQrCodePicture(qrCodeAddress, threadId) : "",
+    codeImageFileId: qrCodeAddress ? saveQrCodePicture(qrCodeAddress, message.id) : "",
     codeCropFileId: "",
     receiptImageFileId: "",
     addedBy: "",
@@ -198,6 +209,12 @@ function orderNumberFrom(text) {
   return general ? general[1] : "";
 }
 
+/** "Total estimated refund* $131.44" gives "131.44". */
+function refundAmountFrom(text) {
+  const match = /(?:total )?(?:estimated )?refund(?: total| amount)?\*?\s*:?\s*\$\s*([\d,]+\.\d{2})/i.exec(text);
+  return match ? match[1].replace(/,/g, "") : "";
+}
+
 /** The drop-off or return-by date, or 30 days after the email (marked as a guess). */
 function deadlineFrom(text, emailDate) {
   const patterns = [
@@ -227,7 +244,7 @@ function dateFromMonthAndDay(monthAndDay, emailDate) {
 
 /** The drop-off place in the same words the phone app's chips use. */
 function dropOffPlaceFrom(text) {
-  const match = /drop\s*off\s*location\s*\n\s*([^\n]+)/i.exec(text) || /drop (?:it )?off at (?:any |a |the )?([^\n.,]+)/i.exec(text);
+  const match = /drop\s*off\s*location\s*:?\s*\n?\s*([^\n]+)/i.exec(text) || /drop (?:it )?off at (?:any |a |the )?([^\n.,]+)/i.exec(text);
   if (!match) return "";
   const place = match[1].trim();
   const knownPlaces = [["UPS", "UPS Store"], ["Whole Foods", "Whole Foods"], ["Kohl", "Kohl's"], ["FedEx", "FedEx"], ["USPS", "USPS"],

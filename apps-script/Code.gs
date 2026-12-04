@@ -255,13 +255,16 @@ function importFromEmail(incoming) {
   }
 }
 
+/**
+ * Same id, or the same order and a similar item. The same email conversation only counts when an order number
+ * is missing, because Gmail groups different returns from one store into one conversation.
+ */
 function isSameReturn(record, incoming) {
   if (record.id === incoming.id) return true;
-  if (incoming.sourceEmailThreadId && record.sourceEmailThreadId === incoming.sourceEmailThreadId) return true;
-  if (incoming.orderNumber && record.orderNumber === incoming.orderNumber) {
-    return wordsOverlap(record.itemName, incoming.itemName);
+  if (incoming.orderNumber && record.orderNumber) {
+    return record.orderNumber === incoming.orderNumber && wordsOverlap(record.itemName, incoming.itemName);
   }
-  return false;
+  return Boolean(incoming.sourceEmailThreadId) && record.sourceEmailThreadId === incoming.sourceEmailThreadId;
 }
 
 /** True when two item names share most of their first few meaningful words ("Hobbywing QuicRun WP" vs "HOBBYWING QUICRUN WP 10BL120"). */
