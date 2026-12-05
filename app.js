@@ -29,6 +29,7 @@ const STORAGE_KEYS = {
   connection: "family-returns-connection",   // { scriptUrl, householdKey }
   personName: "family-returns-person-name",  // who uses this phone
   cachedReturns: "family-returns-cached-list", // last list seen, for a fast and offline start
+  householdPeople: "family-returns-people",    // everyone in the household, from the Sheet, so each gets a section
   installDone: "family-returns-install-done"    // "yes" once this phone installed the app or said not now
 };
 
@@ -122,7 +123,7 @@ function ownerOf(record) {
 /** Everyone the app knows about: this phone's person first, then anyone named on a return. */
 function knownPeople() {
   const names = applicationState.returnRecords.flatMap(record => [ownerOf(record), record.assignedTo, record.returnedBy]);
-  return [...new Set([applicationState.personName, ...names].filter(Boolean))];
+  return [...new Set([applicationState.personName, ...(applicationState.householdPeople || []), ...names].filter(Boolean))];
 }
 /** The other people, for "hidden from …" wording. */
 function otherPeopleText() {
@@ -160,6 +161,11 @@ async function syncFromSheet() {
     // The phone says whose it is, so the Sheet can leave out the other person's surprises.
     const result = await callSheet("list", { person: applicationState.personName });
     applicationState.returnRecords = result.returns.sort((first, second) => (second.createdAt || 0) - (first.createdAt || 0));
+    // Everyone's name, even someone whose returns are all surprises hidden from this phone.
+    if (Array.isArray(result.people)) {
+      applicationState.householdPeople = result.people;
+      writeStorage(STORAGE_KEYS.householdPeople, result.people);
+    }
     applicationState.hasLoadedOnce = true;
     applicationState.lastSyncedAt = Date.now();
     applicationState.syncProblem = "";
@@ -484,7 +490,10 @@ function renderHome() {
     // One section per person: this phone's person first. Inside, what's still to go back, then what's waiting for money.
     const open = [...toReturn, ...waitingForRefund];
     placeColourByLabel = {};
-    const owners = [...new Set([applicationState.personName, ...open.map(ownerOf)])].filter(owner => open.some(record => ownerOf(record) === owner));
+    // Every person gets a section, even with nothing to return, so an empty one reads "0" rather than vanishing.
+    // (Someone whose returns are all surprises also reads 0 on the other phone: that's the point of a surprise.)
+    const everyone = applicationState.isShowingExamples ? [] : [applicationState.personName, ...(applicationState.householdPeople || [])].filter(Boolean);
+    const owners = [...new Set([...everyone, ...open.map(ownerOf)])].filter(owner => everyone.includes(owner) || open.some(record => ownerOf(record) === owner));
     let html = "";
     owners.forEach(owner => {
       const records = open.filter(record => ownerOf(record) === owner);
@@ -492,9 +501,9 @@ function renderHome() {
       const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
       html += '<h2 class="person-heading"><span class="person-dot">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
         ' <span class="count">' + records.length + "</span>" + (surpriseCount ? '<span class="chip surprise" style="margin:0 0 0 auto">' + ICONS.gift + " " + plural(surpriseCount, "surprise") + "</span>" : "") + "</h2>" +
-        placeGroupsHtml(records);
+        (records.length ? placeGroupsHtml(records) : nothingToReturnHtml());
     });
-    if (!owners.length) html += '<div class="list"><div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">Nothing to return</div><div class="meta">Returned items stay here until the money is back</div></div><div class="row-end mono soft">0</div></div></div>';
+    if (!owners.length) html += nothingToReturnHtml();
     if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"list\">" + finished.map(rowHtml).join("") + "</div></details>";
     listContainer.innerHTML = isLoading ? "" : html;
     listContainer.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
@@ -507,6 +516,11 @@ function renderHome() {
   if (applicationState.isShowingExamples) syncStatus.innerHTML = "<span>Examples · nothing is saved</span>";
   else if (applicationState.syncProblem) syncStatus.textContent = "Not up to date. " + applicationState.syncProblem + " Showing the last list this phone saw" + (timeText ? ", as of " + timeText : "") + ". Codes still show at the store.";
   else syncStatus.innerHTML = "<span>" + (timeText ? "Up to date · as of " + escapeHtml(timeText) : "") + "</span><span>" + escapeHtml(applicationState.personName || "") + "</span>";
+}
+
+/** The calm row an empty section shows. */
+function nothingToReturnHtml() {
+  return '<div class="list"><div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">Nothing to return</div><div class="meta">Returned items stay here until the money is back</div></div><div class="row-end mono soft">0</div></div></div>';
 }
 
 function renderNeedsYou(isLoading) {
@@ -1476,6 +1490,7 @@ function start() {
   applicationState.personName = readStorage(STORAGE_KEYS.personName, "");
   applicationState.connection = readStorage(STORAGE_KEYS.connection, null);
   applicationState.returnRecords = readStorage(STORAGE_KEYS.cachedReturns, []);
+  applicationState.householdPeople = readStorage(STORAGE_KEYS.householdPeople, []);
   renderHome();
 
   const connectionFromLink = parseConnectText(location.hash);

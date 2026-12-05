@@ -137,7 +137,12 @@ function handleRequest(request) {
 
     switch (request.action) {
       // Surprises are left out for everyone except the person they belong to, so they never reach the other phone.
-      case "list": return jsonResponse({ ok: true, returns: readAllReturns().filter(record => isVisibleTo(record, request.person)) });
+      case "list": {
+        const allReturns = readAllReturns();
+        // Names only (never items or counts), so every phone can show a section for each person, even when all
+        // of that person's returns are surprises hidden from it.
+        return jsonResponse({ ok: true, returns: allReturns.filter(record => isVisibleTo(record, request.person)), people: householdPeople(allReturns) });
+      }
       case "save": {
         const isNewReturn = Boolean(request.returnRecord && request.returnRecord.id) && !findRowNumber(returnsSheet(), request.returnRecord.id);
         const savedReturn = saveReturn(request.returnRecord);
@@ -205,6 +210,14 @@ function valueToCell(fieldName, value) {
   if (LIST_FIELDS.indexOf(fieldName) >= 0) return Array.isArray(value) ? value.join(LIST_SEPARATOR) : String(value);
   if (TRUE_FALSE_FIELDS.indexOf(fieldName) >= 0) return value ? "TRUE" : "FALSE";
   return String(value);
+}
+
+/** Everyone who owns a return or has a phone signed up for alerts, by first name. */
+function householdPeople(allReturns) {
+  const names = allReturns.map(record => record.ownedBy).filter(Boolean);
+  const phones = openFamilySpreadsheet().getSheetByName("Phones for alerts");
+  if (phones && phones.getLastRow() > 1) phones.getRange(2, 1, phones.getLastRow() - 1, 1).getValues().forEach(row => { if (row[0]) names.push(String(row[0])); });
+  return [...new Set(names.map(name => String(name).trim()).filter(Boolean))];
 }
 
 /** A surprise is only shown to the person it belongs to. Everything else is shown to both of you. */
