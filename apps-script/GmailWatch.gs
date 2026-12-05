@@ -53,11 +53,11 @@ function recheckRecentEmails() {
 }
 
 /**
- * A one-time look back over the last 30 days (the timer only looks at the last 3). Anything found is added
- * as a surprise, visible only to the person whose Gmail this is, until they turn the surprise off.
+ * A one-time look back over the last 30 days (the timer only looks at the last 3). Imports are never marked
+ * as surprises: only a person turns that on, in the app.
  */
 function checkOlderEmails() {
-  checkGmailForReturns({ searchOverride: GMAIL_SEARCH.replace("newer_than:3d", "newer_than:30d"), maxThreads: 100, markAsSurprise: true });
+  checkGmailForReturns({ searchOverride: GMAIL_SEARCH.replace("newer_than:3d", "newer_than:30d"), maxThreads: 100 });
 }
 
 /** Turns the check off. */
@@ -88,9 +88,6 @@ function checkGmailForReturns(options) {
       if (handledMessageIds.indexOf(message.id) >= 0) return;
       try {
         const returnRecord = returnFromMessage(message, thread.id, messageIndex);
-        // Older returns found by a one-time look back start hidden as surprises, so a gift return is never
-        // shown to the other person by accident. Its owner turns "Keep it a surprise" off for the rest.
-        if (returnRecord && lookBack.markAsSurprise) returnRecord.isSurprise = true;
         if (returnRecord) {
           const outcome = importFromEmail(returnRecord);
           Logger.log(outcome.result + ": " + returnRecord.itemName + " (" + returnRecord.storeName + ", order " + returnRecord.orderNumber + ")");
