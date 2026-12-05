@@ -4,7 +4,7 @@
    - Shows an alert when the Sheet says a return was added for this phone's person (see PhoneAlerts.gs). */
 "use strict";
 
-const APP_CACHE_NAME = "family-returns-app-v11";
+const APP_CACHE_NAME = "family-returns-app-v12";
 const SHARED_PICTURE_CACHE_NAME = "family-returns-shared";
 const APP_FILES = ["./", "index.html", "styles.css", "app.js", "qrcode.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png"];
 

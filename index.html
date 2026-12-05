@@ -21,6 +21,8 @@
   <div class="topbar">
     <h1>Returns</h1>
     <div class="topbar-actions">
+      <!-- Surprises: kept off the main list. Shown only when this phone's person has at least one. -->
+      <button class="icon-button needs-button surprises-button" id="surprises-button" type="button" aria-label="Surprises" hidden><span id="surprises-icon" aria-hidden="true"></span><span class="badge" id="surprises-badge"></span></button>
       <button class="icon-button needs-button" id="needs-you-button" type="button" aria-label="Needs you"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20a2 2 0 0 0 4 0"/></svg><span class="badge" id="needs-you-badge" hidden></span></button>
       <button class="icon-button primary" id="add-return-button" type="button" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></button>
   <button class="icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
@@ -165,6 +167,12 @@
 </div></div></section>
 
 <!-- Needs you: returns missing a code, late, or with a slow refund. Opened from the bell at the top. -->
+<!-- Surprises: your own gift returns, kept off the main list. Opened from the gift at the top. -->
+<section class="sheet" id="surprises-sheet" hidden aria-label="Surprises"><div class="band"><div class="wrap">
+<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Surprises</b></nav>
+  <section id="surprises-list" aria-label="Surprises"></section>
+</div></div></section>
+
 <section class="sheet" id="needs-sheet" hidden aria-label="Needs you"><div class="band"><div class="wrap">
 <nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Needs you</b></nav>
   <section id="needs-you" aria-label="Needs you"></section>

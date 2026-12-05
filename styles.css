@@ -310,3 +310,8 @@ ol.setup p+p{margin-top:4px}
 .alerts-toggle.on .tile{background:var(--returns-mid);color:#16171a}
 .alerts-toggle.on .switch{background:var(--returns-mid);color:#16171a}
 .alerts-toggle[disabled]{opacity:.55;cursor:default}
+
+/* Surprises at the top: the gift with a blue count (surprises are blue everywhere). */
+.surprises-button #surprises-icon{display:grid;place-items:center}
+.surprises-button #surprises-icon svg{width:22px;height:22px}
+.surprises-button .badge{background:var(--info-mid)}

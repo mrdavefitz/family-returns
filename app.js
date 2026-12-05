@@ -493,14 +493,18 @@ function renderHome() {
     // Every person gets a section, even with nothing to return, so an empty one reads "0" rather than vanishing.
     // (Someone whose returns are all surprises also reads 0 on the other phone: that's the point of a surprise.)
     const everyone = applicationState.isShowingExamples ? [] : [applicationState.personName, ...(applicationState.householdPeople || [])].filter(Boolean);
-    const owners = [...new Set([...everyone, ...open.map(ownerOf)])].filter(owner => everyone.includes(owner) || open.some(record => ownerOf(record) === owner));
+    // Surprises stay off the main list, even on their owner's phone; the gift at the top opens them.
+    // They still count in the big "to return" number above.
+    const surprises = open.filter(record => record.isSurprise);
+    renderSurprises(surprises);
+    const shownOnList = open.filter(record => !record.isSurprise);
+    const owners = [...new Set([...everyone, ...shownOnList.map(ownerOf)])].filter(owner => everyone.includes(owner) || shownOnList.some(record => ownerOf(record) === owner));
     let html = "";
     owners.forEach(owner => {
-      const records = open.filter(record => ownerOf(record) === owner);
-      const surpriseCount = records.filter(record => record.isSurprise).length;
+      const records = shownOnList.filter(record => ownerOf(record) === owner);
       const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
       html += '<h2 class="person-heading"><span class="person-dot">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
-        ' <span class="count">' + records.length + "</span>" + (surpriseCount ? '<span class="chip surprise" style="margin:0 0 0 auto">' + ICONS.gift + " " + plural(surpriseCount, "surprise") + "</span>" : "") + "</h2>" +
+        ' <span class="count">' + records.length + "</span></h2>" +
         (records.length ? placeGroupsHtml(records) : nothingToReturnHtml());
     });
     if (!owners.length) html += nothingToReturnHtml();
@@ -521,6 +525,18 @@ function renderHome() {
 /** The calm row an empty section shows. */
 function nothingToReturnHtml() {
   return '<div class="list"><div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">Nothing to return</div><div class="meta">Returned items stay here until the money is back</div></div><div class="row-end mono soft">0</div></div></div>';
+}
+
+/** The gift at the top (only when there's at least one surprise) and the Surprises screen it opens. */
+function renderSurprises(surprises) {
+  const button = elementById("surprises-button");
+  button.hidden = !surprises.length;
+  elementById("surprises-badge").textContent = String(surprises.length);
+  button.setAttribute("aria-label", plural(surprises.length, "surprise"));
+  const container = elementById("surprises-list");
+  container.innerHTML = '<h1 style="margin:0 0 8px">Surprises</h1><p class="soft" style="margin:0 0 16px">Only you see these. They\'re hidden from ' + escapeHtml(otherPeopleText()) + "'s phone and the Family calendar.</p>" +
+    (surprises.length ? placeGroupsHtml(surprises) : nothingToReturnHtml());
+  container.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
 }
 
 function renderNeedsYou(isLoading) {
@@ -1512,6 +1528,8 @@ window.addEventListener("hashchange", routeFromHash);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(() => { /* works without it, just not offline */ });
 elementById("add-return-button").addEventListener("click", () => openAddSheet(null));
 elementById("needs-you-button").addEventListener("click", () => openSheetWithBackButton("needs-sheet"));
+elementById("surprises-icon").innerHTML = ICONS.gift;
+elementById("surprises-button").addEventListener("click", () => openSheetWithBackButton("surprises-sheet"));
 
 start();
 })();
