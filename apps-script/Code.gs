@@ -145,7 +145,8 @@ function handleRequest(request) {
       }
       case "save": {
         const isNewReturn = Boolean(request.returnRecord && request.returnRecord.id) && !findRowNumber(returnsSheet(), request.returnRecord.id);
-        const savedReturn = saveReturn(request.returnRecord);
+        // The Family calendar reminder follows the change straight away (see CalendarReminders.gs).
+        const savedReturn = syncCalendarReminder(saveReturn(request.returnRecord));
         // A new return: tell the person it's for straight away (see PhoneAlerts.gs).
         if (isNewReturn) sendAlertsWithoutFailing();
         return jsonResponse({ ok: true, savedReturn: savedReturn });
@@ -287,7 +288,7 @@ function importFromEmail(incoming) {
   if (!incoming.codeImageFileId && !existing) incoming.notes = "Added from Gmail. Open the store's app for the QR code, screenshot it, and share it to Returns.";
 
   if (!existing) {
-    saveReturn(incoming);
+    syncCalendarReminder(saveReturn(incoming));
     sendAlertsWithoutFailing();
     return { result: "added", id: incoming.id };
   }
