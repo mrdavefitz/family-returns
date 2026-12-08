@@ -474,6 +474,8 @@ function renderHome() {
   hero.className = "ui-card" + (lateCount ? " ui-card--fault" : urgentCount ? " ui-card--caution" : "");
   elementById("home-headline").textContent = isLoading ? "–" : String(toReturn.length);
   elementById("home-hero-unit").textContent = "to return";
+  elementById("compact-count").textContent = isLoading ? "–" : toReturn.length + " to return";
+  elementById("home-context").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + (applicationState.personName ? " · " + applicationState.personName : "");
   const subline = elementById("home-subline");
   if (isLoading) subline.textContent = "Loading your returns";
   else if (lateCount) subline.innerHTML = escapeHtml(plural(lateCount, "return")) + " past the deadline";
@@ -503,6 +505,7 @@ function renderHome() {
     owners.forEach(owner => {
       const records = shownOnList.filter(record => ownerOf(record) === owner);
       const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
+      // ui-spec-pending: P-0002 (app colour). The person mark is neutral until the proposal is decided.
       html += '<h2 class="person-heading"><span class="ui-icon ui-icon--small mono">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
         ' <span class="ui-pill ui-pill--neutral mono">' + records.length + "</span></h2>" +
         (records.length ? placeGroupsHtml(records) : nothingToReturnHtml());
@@ -547,6 +550,8 @@ function renderNeedsYou(isLoading) {
   const badge = elementById("needs-you-badge");
   badge.hidden = !items.length;
   badge.textContent = String(items.length);
+  elementById("compact-needs-button").hidden = !items.length;
+  elementById("compact-needs").textContent = "Needs you " + items.length;
   elementById("needs-you-button").setAttribute("aria-label", items.length ? "Needs you: " + plural(items.length, "item") : "Nothing needs you");
   if (!items.length) {
     container.innerHTML = '<h1>Needs you</h1><div class="ui-empty below">Nothing needs you</div>';
@@ -556,12 +561,12 @@ function renderNeedsYou(isLoading) {
     const record = item.record;
     // Only the first item is magenta and carries the screen's one lit (accent) button.
     const buttonClass = index === 0 ? "ui-button ui-button--accent ui-button--small" : "ui-button ui-button--secondary ui-button--small";
-    const tileClass = index === 0 ? "ui-icon ui-icon--accent" : item.kind === "fault" ? "ui-icon ui-icon--fault" : item.kind === "caution" ? "ui-icon ui-icon--caution" : "ui-icon";
-    return '<div class="ui-queue__item queue-item' + (index === 0 ? " ui-queue__item--first" : "") + '">' +
-      '<div class="' + tileClass + '">' + item.icon + "</div>" +
-      '<div><div class="ui-queue__title">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
-      '<div class="ui-queue__reason">' + escapeHtml(item.reason) + (record.createdAt ? ' · added <span class="mono">' + escapeHtml(addedWhen(record.createdAt)) + "</span>" : "") + "</div></div>" +
-      '<button type="button" class="' + buttonClass + '" data-needs-action="' + item.action + '" data-needs-id="' + escapeHtml(record.id) + '">' + escapeHtml(item.actionLabel) + "</button></div>";
+    // The spec's queue item: a mono line (why, and when it was added), the title, then the action.
+    return '<div class="ui-queue__item' + (index === 0 ? " ui-queue__item--first" : "") + '">' +
+      '<div class="ui-queue__meta"><span>' + escapeHtml(item.reason) + "</span><span>" + (record.createdAt ? "added " + escapeHtml(addedWhen(record.createdAt)) : "") + "</span></div>" +
+      '<div class="ui-queue__title">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
+      '<div class="ui-queue__reason">' + escapeHtml([record.storeName, ownerOf(record) ? displayPerson(ownerOf(record)) === "You" ? "yours" : ownerOf(record) + "'s" : ""].filter(Boolean).join(" · ")) + "</div>" +
+      '<div class="ui-queue__actions"><button type="button" class="' + buttonClass + '" data-needs-action="' + item.action + '" data-needs-id="' + escapeHtml(record.id) + '">' + escapeHtml(item.actionLabel) + "</button></div></div>";
   }).join("") + "</div></div>";
   container.querySelectorAll("[data-needs-action]").forEach(button => button.addEventListener("click", () => {
     const record = applicationState.returnRecords.find(existing => existing.id === button.dataset.needsId);
@@ -616,8 +621,8 @@ function rowHtml(record) {
   let detailParts = [record.storeName || "Store not set"];
   if (record.status === STATUS.toReturn) {
     if (isLate(record)) rowClass = "fault"; else if (isUrgent(record)) rowClass = "caution";
-    // A saved code makes the tile solid: this return is ready for the store.
-    if (hasCode(record)) tileHtml = '<div class="ui-icon ui-icon--solid">' + ICONS.code + "</div>";
+    // A saved code shows the code glyph (ready for the store); no code yet shows the parcel.
+    if (hasCode(record)) tileHtml = '<div class="ui-icon">' + ICONS.code + "</div>";
     // The drop-off place is the group heading above the row, so the row doesn't repeat it.
     if (record.assignedTo) detailParts.push(displayPerson(record.assignedTo) + (record.assignedTo === applicationState.personName ? " are" : " is") + " taking it");
     endHtml = record.deadlineDate ? '<div class="ui-value">' + escapeHtml(shortDate(record.deadlineDate)) + '</div><div class="meta">' + escapeHtml(deadlineInWords(record.deadlineDate).replace(" left", "")) + "</div>" : '<div class="meta">No deadline</div>';
@@ -654,7 +659,9 @@ function renderEverythingOpen() {
    ========================================================================= */
 function openSheet(sheetId) {
   document.querySelectorAll(".sheet").forEach(sheet => { sheet.hidden = sheet.id !== sheetId; });
-  elementById(sheetId).scrollTop = 0;
+  const scroller = elementById(sheetId).querySelector(".ui-phone__scroller");
+  if (scroller) scroller.scrollTop = 0;
+  refreshSheetHeader(elementById(sheetId));
   document.body.style.overflow = "hidden";
 }
 function closeSheets(options) {
@@ -676,6 +683,52 @@ function openSheetWithBackButton(sheetId) {
   history.pushState({ sheet: sheetId }, "");
   openSheet(sheetId);
 }
+
+/* =========================================================================
+   Collapsing header (ui-spec 3.7). Home's markup is in index.html; each sheet
+   is wrapped here into the same .ui-phone shape: compact bar + scroller.
+   ========================================================================= */
+const BACK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>';
+const browserDoesScrollDrivenAnimation = Boolean(window.CSS && CSS.supports && CSS.supports("animation-timeline: scroll()"));
+/** Only where CSS scroll-driven animation is missing: show the compact bar once the big title has gone. */
+function watchScrollForCompactBar(scroller, compactBar, onScroll) {
+  scroller.addEventListener("scroll", () => {
+    if (!browserDoesScrollDrivenAnimation) compactBar.classList.toggle("is-shown", scroller.scrollTop > 112);
+    if (onScroll) onScroll();
+  }, { passive: true });
+}
+function wrapSheetsInPhoneShell() {
+  document.querySelectorAll(".sheet").forEach(sheet => {
+    sheet.classList.add("ui-phone");
+    const scroller = document.createElement("div");
+    scroller.className = "ui-phone__scroller";
+    while (sheet.firstChild) scroller.appendChild(sheet.firstChild);
+    const compactBar = document.createElement("div");
+    compactBar.className = "ui-phone__compact";
+    compactBar.innerHTML = '<button type="button" class="ui-button ui-button--secondary icon-button compact-back" aria-label="Back">' + BACK_ICON + "</button><b></b>";
+    // The compact back arrow does whatever the sheet's own back arrow does (some go back to the return, not Home).
+    compactBar.querySelector("button").addEventListener("click", () => {
+      const ownBack = scroller.querySelector(".crumb button");
+      if (ownBack) ownBack.click(); else closeSheets();
+    });
+    sheet.append(compactBar, scroller);
+    watchScrollForCompactBar(scroller, compactBar, () => refreshSheetHeader(sheet));
+  });
+}
+/** The sheet's big title takes the spec's shrinking style, and the compact bar repeats it. */
+function refreshSheetHeader(sheet) {
+  const compactBar = sheet.querySelector(".ui-phone__compact");
+  if (!compactBar) return;
+  const title = sheet.querySelector(".ui-phone__scroller h1");
+  if (title) title.classList.add("ui-phone__title");
+  const titleText = title ? title.textContent.trim() : (sheet.getAttribute("aria-label") || "");
+  const label = compactBar.querySelector("b");
+  if (label.textContent !== titleText) label.textContent = titleText;
+  compactBar.querySelector("button").hidden = !sheet.querySelector(".ui-phone__scroller .crumb button");
+}
+wrapSheetsInPhoneShell();
+watchScrollForCompactBar(elementById("home-scroller"), elementById("home-compact"));
+elementById("compact-needs-button").addEventListener("click", () => openSheetWithBackButton("needs-sheet"));
 
 /* =========================================================================
    Connecting this phone and choosing who uses it
