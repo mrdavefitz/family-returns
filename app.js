@@ -100,12 +100,24 @@ function formatMoney(amount) {
   const number = Number(amount);
   return Number.isFinite(number) ? "$" + number.toFixed(2) : "";
 }
-function showToast(message) {
+/** The spec's toast: a line of text and, when there is one, a quiet button such as Undo. Gone after 4 seconds. */
+function showToast(message, action) {
   const toast = elementById("toast");
-  toast.textContent = message;
+  const actionButton = elementById("toast-action");
+  elementById("toast-text").textContent = message;
+  actionButton.hidden = !action;
+  actionButton.onclick = null;
+  if (action) {
+    actionButton.textContent = action.label;
+    actionButton.onclick = () => { toast.hidden = true; action.run(); };
+  }
   toast.hidden = false;
   clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => { toast.hidden = true; }, 2800);
+  showToast.timer = setTimeout(() => { toast.hidden = true; }, action ? 6000 : 4000);
+}
+/** "Both phones can see it" is only true when this phone is connected. */
+function savedWhereText() {
+  return applicationState.isShowingExamples ? " Examples aren't saved." : " Both phones can see it now.";
 }
 function newRecordId() {
   return "return-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
@@ -368,7 +380,7 @@ function exampleReturns() {
 }
 function startExamples() {
   applicationState.isShowingExamples = true;
-  applicationState.returnRecords = exampleReturns();
+  applicationState.returnRecords = exampleReturns().map(record => ({ ...record, ownedBy: applicationState.personName }));
   closeSheets();
 }
 elementById("leave-examples-button").addEventListener("click", () => {
@@ -380,6 +392,10 @@ elementById("leave-examples-button").addEventListener("click", () => {
 /* =========================================================================
    Grouping
    ========================================================================= */
+/** Where a return goes back. "Same store" means the shop it came from, so it reads as that shop ("Kohl's store") everywhere. */
+function placeOfRecord(record) {
+  return record.dropOffPlace === "Same store" && record.storeName ? record.storeName + " store" : (record.dropOffPlace || "Drop-off not set");
+}
 function groupReturns(records) {
   const byDeadline = (first, second) => (first.deadlineDate || "9999").localeCompare(second.deadlineDate || "9999");
   return {
@@ -471,10 +487,11 @@ function renderHome() {
   const lateCount = toReturn.filter(isLate).length;
   const urgentCount = toReturn.filter(isUrgent).length - lateCount;
   const hero = elementById("home-hero");
-  hero.className = "ui-card" + (lateCount ? " ui-card--fault" : urgentCount ? " ui-card--caution" : "");
+  hero.className = "ui-card hero-card";
+  elementById("home-subline").className = "ui-delta__chip hero-subline" + (lateCount ? " is-fault" : urgentCount ? " is-caution" : "");
   elementById("home-headline").textContent = isLoading ? "–" : String(toReturn.length);
   elementById("home-hero-unit").textContent = "to return";
-  elementById("compact-count").textContent = isLoading ? "–" : String(toReturn.length);
+  elementById("compact-count").textContent = isLoading ? "–" : toReturn.length + " to return";
   elementById("home-context").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + (applicationState.personName ? " · " + applicationState.personName : "");
   const subline = elementById("home-subline");
   if (isLoading) subline.textContent = "Loading your returns";
@@ -506,14 +523,14 @@ function renderHome() {
       const records = shownOnList.filter(record => ownerOf(record) === owner);
       const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
       // ui-spec-pending: P-0002 (app colour). The person mark is neutral until the proposal is decided.
-      html += '<h2 class="person-heading"><span class="ui-icon ui-icon--small mono">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
-        ' <span class="ui-pill ui-pill--neutral mono">' + records.length + "</span></h2>" +
+      html += '<h2 class="person-heading">' + escapeHtml(heading) + ' <span class="mono soft">' + records.length + "</span></h2>" +
         (records.length ? placeGroupsHtml(records) : nothingToReturnHtml());
     });
     if (!owners.length) html += nothingToReturnHtml();
     if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"ui-card list\">" + finished.map(rowHtml).join("") + "</div></details>";
     listContainer.innerHTML = isLoading ? "" : html;
     listContainer.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
+    listContainer.querySelectorAll("[data-show-codes]").forEach(button => button.addEventListener("click", () => openStoreQueue(button.dataset.showCodes.split(","), button.dataset.placeLabel)));
   }
 
   // Footer: when this list was last fetched, or a caution strip when it couldn't be.
@@ -540,22 +557,27 @@ function renderSurprises(surprises) {
   container.innerHTML = '<h1>Surprises</h1><p class="soft below">Only you see these. They\'re hidden from ' + escapeHtml(otherPeopleText()) + "'s phone and the Family calendar.</p>" +
     (surprises.length ? placeGroupsHtml(surprises) : nothingToReturnHtml());
   container.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
+  container.querySelectorAll("[data-show-codes]").forEach(button => button.addEventListener("click", () => openStoreQueue(button.dataset.showCodes.split(","), button.dataset.placeLabel)));
 }
 
 function renderNeedsYou(isLoading) {
   const container = elementById("needs-you");
   if (isLoading) { container.innerHTML = ""; return; }
   const items = itemsThatNeedYou(applicationState.returnRecords);
-  // The bell at the top: a magenta count when something needs you, nothing extra when all is calm.
-  const badge = elementById("needs-you-badge");
-  badge.hidden = !items.length;
-  badge.textContent = String(items.length);
-  elementById("needs-you-button").setAttribute("aria-label", items.length ? "Needs you: " + plural(items.length, "item") : "Nothing needs you");
+  // Magenta only when something needs you: the count, the rail badge, the compact pill and the first item.
+  const railBadge = elementById("rail-needs-badge");
+  railBadge.hidden = !items.length;
+  railBadge.textContent = String(items.length);
+  elementById("compact-needs-button").hidden = !items.length;
+  elementById("compact-needs").textContent = "Needs you " + items.length;
+  container.hidden = false;
+  const head = '<div class="ui-card__head"><span class="ui-icon ui-icon--small' + (items.length ? " ui-icon--accent" : "") + '">' + ICONS.check + "</span>Needs you" +
+    (items.length ? ' <span class="ui-count">' + items.length + "</span>" : "") + "</div>";
   if (!items.length) {
-    container.innerHTML = '<h1>Needs you</h1><div class="ui-empty below">Nothing needs you</div>';
+    container.innerHTML = head + '<p class="ui-meta">Nothing needs you. Every return has its code and no refund is late.</p>';
     return;
   }
-  container.innerHTML = '<h1>Needs you</h1><div class="ui-card below"><div class="ui-queue">' + items.map((item, index) => {
+  container.innerHTML = head + '<div class="ui-queue">' + items.map((item, index) => {
     const record = item.record;
     // Only the first item is magenta and carries the screen's one lit (accent) button.
     const buttonClass = index === 0 ? "ui-button ui-button--accent ui-button--small" : "ui-button ui-button--secondary ui-button--small";
@@ -565,7 +587,7 @@ function renderNeedsYou(isLoading) {
       '<div class="ui-queue__title">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
       '<div class="ui-queue__reason">' + escapeHtml([record.storeName, ownerOf(record) ? displayPerson(ownerOf(record)) === "You" ? "yours" : ownerOf(record) + "'s" : ""].filter(Boolean).join(" · ")) + "</div>" +
       '<div class="ui-queue__actions"><button type="button" class="' + buttonClass + '" data-needs-action="' + item.action + '" data-needs-id="' + escapeHtml(record.id) + '">' + escapeHtml(item.actionLabel) + "</button></div></div>";
-  }).join("") + "</div></div>";
+  }).join("") + "</div>";
   container.querySelectorAll("[data-needs-action]").forEach(button => button.addEventListener("click", () => {
     const record = applicationState.returnRecords.find(existing => existing.id === button.dataset.needsId);
     if (!record) return;
@@ -598,16 +620,20 @@ function placeGroupsHtml(records) {
   const isReturnedToday = record => record.status === STATUS.returned && record.returnedOn === todayAsDateString();
   const toReturn = records.filter(record => record.status === STATUS.toReturn || isReturnedToday(record));
   const waiting = records.filter(record => record.status !== STATUS.toReturn && !isReturnedToday(record));
-  // "Same store" means back to the shop it came from, so those group by the shop's name.
-  const placeOf = record => record.dropOffPlace === "Same store" && record.storeName ? record.storeName + " store" : (record.dropOffPlace || "Drop-off not set");
+  const placeOf = placeOfRecord;
   const places = [];
   toReturn.forEach(record => { if (!places.includes(placeOf(record))) places.push(placeOf(record)); });
   // ui-spec-pending: P-0001 (drop-off place colours). Places are neutral until the proposal is decided.
-  const groupHtml = (label, icon, groupRecords) => '<div class="place-group"><h3 class="place-heading"><span class="ui-icon ui-icon--small">' + icon + "</span><span>" + escapeHtml(label) + '</span><span class="ui-pill ui-pill--neutral mono">' + groupRecords.filter(record => !isReturnedToday(record)).length + "</span></h3>" +
-    '<div class="ui-card list">' + groupRecords.map(rowHtml).join("") + "</div></div>";
-  let html = '<div class="person-groups">';
-  places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place)); });
-  if (waiting.length) html += groupHtml("Waiting for the refund", ICONS.money, waiting);
+  // Each place is a divider line inside the one card, with Show codes to open that trip's codes one at a time.
+  const groupHtml = (label, icon, groupRecords, canShowCodes) => {
+    const stillToGo = groupRecords.filter(record => record.status === STATUS.toReturn);
+    return '<div class="place-heading"><span class="ui-icon ui-icon--small">' + icon + "</span><span class=\"place-name\">" + escapeHtml(label) + '</span><span class="mono soft">' + groupRecords.filter(record => !isReturnedToday(record)).length + "</span>" +
+      (canShowCodes && stillToGo.length ? '<button type="button" class="ui-button ui-button--quiet ui-button--small show-codes" data-show-codes="' + escapeHtml(stillToGo.map(record => record.id).join(",")) + '" data-place-label="' + escapeHtml(label) + '">Show codes</button>' : "") +
+      "</div>" + groupRecords.map(rowHtml).join("");
+  };
+  let html = '<div class="ui-card list">';
+  places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place), true); });
+  if (waiting.length) html += groupHtml("Waiting for the refund", ICONS.money, waiting, false);
   return html + "</div>";
 }
 
@@ -655,7 +681,12 @@ function renderEverythingOpen() {
 /* =========================================================================
    Full-screen sheets
    ========================================================================= */
+function markRail(sheetId) {
+  const current = sheetId === "store-sheet" ? "rail-store" : sheetId === "setup-sheet" ? "rail-settings" : "rail-home";
+  document.querySelectorAll(".ui-rail__item").forEach(item => { if (item.id === current) item.setAttribute("aria-current", "page"); else item.removeAttribute("aria-current"); });
+}
 function openSheet(sheetId) {
+  markRail(sheetId);
   document.querySelectorAll(".sheet").forEach(sheet => { sheet.hidden = sheet.id !== sheetId; });
   const scroller = elementById(sheetId).querySelector(".ui-phone__scroller");
   if (scroller) scroller.scrollTop = 0;
@@ -666,6 +697,7 @@ function closeSheets(options) {
   // A sheet opened with its own history entry closes by going back, so Android's back button stays in step.
   if (!(options && options.fromBackButton) && history.state && history.state.sheet) { history.back(); return; }
   document.querySelectorAll(".sheet").forEach(sheet => { sheet.hidden = true; });
+  markRail(null);
   document.body.style.overflow = "";
   applicationState.openDetailId = null;
   storeSession.placeName = null;
@@ -726,7 +758,12 @@ function refreshSheetHeader(sheet) {
 }
 wrapSheetsInPhoneShell();
 watchScrollForCompactBar(elementById("home-scroller"), elementById("home-compact"));
-
+// The compact Needs you pill scrolls back up to the Needs you card.
+elementById("compact-needs-button").addEventListener("click", () => {
+  const scroller = elementById("home-scroller");
+  scroller.scrollTo({ top: Math.max(0, elementById("needs-you").offsetTop - 72) });
+});
+elementById("compact-add-button").addEventListener("click", () => openAddSheet(null));
 
 /* =========================================================================
    Connecting this phone and choosing who uses it
@@ -858,6 +895,7 @@ function renderDraftChips() {
 
   const people = knownPeople();
   if (!draft.ownedBy) draft.ownedBy = applicationState.personName;
+  elementById("owner-field").hidden = people.length < 2;
   elementById("owner-chips").innerHTML = chipRowHtml(people.map(name => ({ label: name === applicationState.personName ? "Mine" : name + "'s", value: name })), [draft.ownedBy], "owner");
   // Only your own return can be a surprise: hiding someone else's return would hide it from them.
   const canBeSurprise = draft.ownedBy === applicationState.personName;
@@ -1028,7 +1066,7 @@ elementById("add-form").addEventListener("submit", async event => {
     }
     await saveRecord(cleanRecordForSaving(draft));
     closeSheets();
-    showToast(draft.isEditing ? "Saved" : "Added. Both phones can see it now.");
+    showToast(draft.isEditing ? "Saved." + (applicationState.isShowingExamples ? " Examples aren't saved." : "") : "Added." + savedWhereText());
   } catch (error) {
     warning.textContent = "Couldn't save: " + (error.message || "please try again") + ".";
     warning.hidden = false;
@@ -1200,7 +1238,11 @@ elementById("detail-actions").addEventListener("click", async event => {
   const action = button.dataset.action;
   try {
     // Back to the list, where it stays greyed for today in case the wrong code was scanned.
-    if (action === "mark-returned") { closeSheets(); await updateRecord(recordId, { status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName }); showToast("Returned. It stays greyed today: tap it to undo."); }
+    if (action === "mark-returned") {
+      closeSheets();
+      await updateRecord(recordId, { status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName });
+      showToast("Marked as returned.", { label: "Undo", run: () => updateRecord(recordId, { status: STATUS.toReturn, returnedOn: "", returnedBy: "" }).catch(() => showToast("Couldn't undo. Open it from the list.")) });
+    }
     else if (action === "mark-refunded") { await updateRecord(recordId, { status: STATUS.refunded, refundedOn: todayAsDateString() }); showToast("Refund noted. All done."); }
     else if (action === "undo-returned" || action === "reopen") { await updateRecord(recordId, { status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }); }
     else if (action === "keep") { await updateRecord(recordId, { status: STATUS.kept }); showToast("Off the list"); }
@@ -1251,7 +1293,7 @@ function renderStorePlacePicker() {
     return;
   }
   const countsByPlace = {};
-  toReturn.forEach(record => { const place = record.dropOffPlace || "Anywhere"; countsByPlace[place] = (countsByPlace[place] || 0) + 1; });
+  toReturn.forEach(record => { const place = placeOfRecord(record); countsByPlace[place] = (countsByPlace[place] || 0) + 1; });
   const places = Object.entries(countsByPlace).sort((first, second) => second[1] - first[1]);
   content.innerHTML = breadcrumbHtml("<b>At the store</b>", "store-close-button") +
     '<div><h1>Where are you?</h1><p class="soft below">Tap the place. Each code shows one at a time, big enough to scan.</p></div>' +
@@ -1275,7 +1317,7 @@ function openStoreQueue(recordIds, placeLabel) {
 function startStoreQueue(placeName) {
   const toReturn = groupReturns(applicationState.returnRecords).toReturn;
   storeSession.placeName = placeName;
-  storeSession.queueIds = toReturn.filter(record => placeName === "__everything" || (record.dropOffPlace || "Anywhere") === placeName).map(record => record.id);
+  storeSession.queueIds = toReturn.filter(record => placeName === "__everything" || placeOfRecord(record) === placeName).map(record => record.id);
   storeSession.position = 0;
   storeSession.returnedIds = [];
   storeSession.skippedIds = [];
@@ -1341,7 +1383,7 @@ function renderStoreSummary() {
    ========================================================================= */
 const HELP_STEPS = [
   { title: "When you start a return", text: ["Screenshot the code (power and volume down). In the screenshot preview tap Share, then Returns.", "Or open Returns, tap Add a return, and pick the screenshot."] },
-  { title: "At the store", text: ["Tap the item under the place you're at, show the code, then tap Mark as returned.", "It stays greyed on the list until tomorrow, so you can tap it and undo a wrong scan. The screen stays on while a code is showing."] },
+  { title: "At the store", text: ["On the list, tap Show codes next to the place you're at. Each code shows big, one at a time; tap Returned after each.", "It stays greyed on the list until tomorrow, so you can tap it and undo a wrong scan. The screen stays on while a code is showing."] },
   { title: "When the refund lands", text: ["Open the item and tap Refund arrived. If a refund is 10 days late, the item says so."] },
   { title: "Reminders", text: ["Each evening a check reads Dave's Gmail for new returns and puts deadlines on the Family Google Calendar, two days early."] }
 ];
@@ -1516,13 +1558,15 @@ async function renderAlertsToggle() {
 }
 
 // An alert was tapped while the app was already open: show that return.
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.addEventListener("message", event => {
-    const recordId = event.data && event.data.openReturn;
-    if (recordId && applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId);
-    else if (recordId) syncFromSheet().then(() => { if (applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId); });
-  });
-}
+try {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", event => {
+      const recordId = event.data && event.data.openReturn;
+      if (recordId && applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId);
+      else if (recordId) syncFromSheet().then(() => { if (applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId); });
+    });
+  }
+} catch (error) { /* this view has no service workers, so no alerts arrive here */ }
 
 elementById("alerts-toggle-icon").innerHTML = ICONS.bell;
 elementById("alerts-toggle").addEventListener("click", async () => {
@@ -1578,9 +1622,19 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 setInterval(() => { if (document.visibilityState === "visible") syncFromSheet(); }, SYNC_EVERY_MILLISECONDS);
 window.addEventListener("hashchange", routeFromHash);
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(() => { /* works without it, just not offline */ });
+// Works without it, just not offline. Some embedded views refuse service workers outright, so this can't stop the app.
+try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(() => {}); } catch (error) { /* no offline copy here */ }
 elementById("add-return-button").addEventListener("click", () => openAddSheet(null));
-elementById("needs-you-button").addEventListener("click", () => openSheetWithBackButton("needs-sheet"));
+// Desktop rail: Home, At the store, Settings.
+elementById("rail-home").addEventListener("click", () => closeSheets());
+/** The rail swaps one screen for another, so the open sheet's history entry is reused, not stacked. */
+function leaveOpenSheetForRail() {
+  if (history.state && history.state.sheet) history.replaceState(null, "", location.pathname + location.search);
+  document.querySelectorAll(".sheet").forEach(sheet => { sheet.hidden = true; });
+  applicationState.openDetailId = null;
+}
+elementById("rail-store").addEventListener("click", () => { leaveOpenSheetForRail(); openStoreMode(); });
+elementById("rail-settings").addEventListener("click", () => { leaveOpenSheetForRail(); openSettings(); });
 elementById("surprises-icon").innerHTML = ICONS.gift;
 elementById("surprises-button").addEventListener("click", () => openSheetWithBackButton("surprises-sheet"));
 
