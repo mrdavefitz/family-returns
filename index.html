@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Returns</title>
 <meta name="description" content="Family Returns: one shared list of things to send back, with big scannable codes at the store.">
-<meta name="theme-color" content="#f2f2ee" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f1f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121013" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="ui-spec/dist/standard.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -22,146 +22,146 @@
     <h1>Returns</h1>
     <div class="topbar-actions">
       <!-- Surprises: kept off the main list. Shown only when this phone's person has at least one. -->
-      <button class="icon-button needs-button surprises-button" id="surprises-button" type="button" aria-label="Surprises" hidden><span id="surprises-icon" aria-hidden="true"></span><span class="badge" id="surprises-badge"></span></button>
-      <button class="icon-button needs-button" id="needs-you-button" type="button" aria-label="Needs you"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20a2 2 0 0 0 4 0"/></svg><span class="badge" id="needs-you-badge" hidden></span></button>
-      <button class="icon-button primary" id="add-return-button" type="button" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></button>
-  <button class="icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
+      <button class="ui-button ui-button--secondary icon-button" id="surprises-button" type="button" aria-label="Surprises" hidden><span id="surprises-icon" aria-hidden="true"></span><span class="ui-pill ui-pill--neutral topbar-count" id="surprises-badge"></span></button>
+      <button class="ui-button ui-button--secondary icon-button" id="needs-you-button" type="button" aria-label="Needs you"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20a2 2 0 0 0 4 0"/></svg><span class="ui-count" id="needs-you-badge" hidden></span></button>
+      <button class="ui-button ui-button--primary icon-button" id="add-return-button" type="button" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></button>
+      <button class="ui-button ui-button--secondary icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
     </div>
   </div>
   <!-- The hero: how many things are waiting to go back, and when the next one is due. -->
-  <div class="card returns" id="home-hero">
-    <div class="hero"><span class="hero-number" id="home-headline">–</span><span class="hero-unit" id="home-hero-unit">to return</span></div>
-    <span class="chip on-tint" id="home-subline">Loading your returns</span>
+  <div class="ui-card" id="home-hero">
+    <div class="hero"><span class="ui-hero" id="home-headline">–</span><span class="ui-hero__unit" id="home-hero-unit">to return</span></div>
+    <span class="ui-label hero-subline" id="home-subline">Loading your returns</span>
   </div>
-  <div class="install-banner" id="install-banner" hidden>
+  <div class="ui-card banner" id="install-banner" hidden>
     <span>Put Returns on your home screen.</span>
-    <button type="button" class="small-button" id="install-button">Install</button>
-    <button type="button" class="text-button" id="install-not-now-button">Not now</button>
+    <button type="button" class="ui-button ui-button--secondary ui-button--small" id="install-button">Install</button>
+    <button type="button" class="ui-button ui-button--quiet ui-button--small" id="install-not-now-button">Not now</button>
   </div>
-  <div class="banner" id="example-banner" hidden>
+  <div class="ui-card banner" id="example-banner" hidden>
     <p id="example-banner-text">These are example returns. Nothing you do here is saved.</p>
-    <button type="button" id="leave-examples-button">Leave examples</button>
+    <button type="button" class="ui-button ui-button--secondary ui-button--small" id="leave-examples-button">Leave examples</button>
   </div>
   <div id="return-list"></div>
-  <div class="sync-status" id="sync-status" role="status"></div>
+  <div class="sync-status ui-meta" id="sync-status" role="status"></div>
 </div></main>
 
 <!-- First run: connect this phone to the family's Google Sheet -->
 <section class="sheet" id="connect-sheet" hidden aria-label="Connect this phone"><div class="band"><div class="wrap">
   <h1>Connect this phone</h1>
-  <div class="connect-card">
+  <div class="ui-card">
     <p><b>Open the connect link</b> on this phone. Dave has it on the Setup tab of the Family Returns Google Sheet, or he can text it to you.</p>
     <p>The link fills everything in. You only do this once per phone.</p>
   </div>
   <div class="field-block">
-    <label class="label" for="connect-link-input">Or paste the connect link here</label>
-    <input type="text" id="connect-link-input" autocomplete="off" placeholder="https://mrdavefitz.github.io/family-returns/#connect=…">
-    <div class="warning" id="connect-warning" hidden></div>
-    <div class="sticky-save"><button type="button" class="primary" id="connect-button">Connect</button></div>
+    <label class="label ui-field__label" for="connect-link-input">Or paste the connect link here</label>
+    <input type="text" class="ui-input" id="connect-link-input" autocomplete="off" placeholder="https://mrdavefitz.github.io/family-returns/#connect=…">
+    <div class="ui-anomaly ui-anomaly--caution below" id="connect-warning" hidden></div>
+    <div class="sticky-save"><button type="button" class="ui-button ui-button--primary" id="connect-button">Connect</button></div>
   </div>
-  <p class="soft small" style="margin-top:8px">Just looking? <button type="button" class="text-button" id="connect-examples-button">Try it with example returns</button></p>
+  <p class="soft small below">Just looking? <button type="button" class="ui-button ui-button--quiet link" id="connect-examples-button">Try it with example returns</button></p>
 </div></div></section>
 
 <!-- Who's using this phone, so the list can say who added or returned what -->
 <section class="sheet" id="person-sheet" hidden aria-label="Who uses this phone"><div class="band"><div class="wrap">
   <h1>Who uses this phone?</h1>
-  <p class="soft" style="margin-top:8px">So the list can say who's taking each return.</p>
+  <p class="soft below">So the list can say who's taking each return.</p>
   <div class="field-block">
-    <label class="label" for="person-name-input">Your first name</label>
-    <input type="text" id="person-name-input" autocomplete="given-name">
-    <div class="chips" id="person-name-chips" style="margin-top:10px"></div>
+    <label class="label ui-field__label" for="person-name-input">Your first name</label>
+    <input type="text" class="ui-input" id="person-name-input" autocomplete="given-name">
+    <div class="chips ui-segmented below" id="person-name-chips"></div>
   </div>
-  <div class="sticky-save"><button type="button" class="primary" id="person-save-button">Done</button></div>
+  <div class="sticky-save"><button type="button" class="ui-button ui-button--primary" id="person-save-button">Done</button></div>
 </div></div></section>
 
 <section class="sheet" id="add-sheet" hidden aria-label="Add a return"><div class="band"><div class="wrap">
-<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b id="add-sheet-crumb">Add a return</b></nav>
+<nav class="crumb ui-header__crumb" aria-label="Where you are"><button type="button" class="ui-button ui-button--secondary icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b id="add-sheet-crumb">Add a return</b></nav>
   <h1 id="add-sheet-title">Add a return</h1>
   <form id="add-form" novalidate>
     <div class="field-block">
-      <span class="label">1. The return code</span>
+      <span class="label ui-field__label">1. The return code</span>
       <input type="file" id="code-image-input" accept="image/*" hidden>
-      <button type="button" class="pick-image" id="pick-image-button">Choose the screenshot<small>or take a photo of the label or receipt</small></button>
+      <button type="button" class="ui-button ui-button--secondary pick-image" id="pick-image-button">Choose the screenshot<small>or take a photo of the label or receipt</small></button>
       <div class="preview" id="image-preview" hidden>
-        <div class="thumb" id="image-preview-thumb"></div>
-        <div><p class="status-line" id="image-status">Reading the code</p><p class="hint" id="image-status-hint"></p><button type="button" class="text-button" id="replace-image-button">Use a different picture</button></div>
+        <div class="ui-card thumb" id="image-preview-thumb"></div>
+        <div><p class="status-line" id="image-status">Reading the code</p><p class="hint" id="image-status-hint"></p><button type="button" class="ui-button ui-button--quiet link" id="replace-image-button">Use a different picture</button></div>
       </div>
       <p class="hint">No code yet? Skip this. You can add it later.</p>
     </div>
     <div class="field-block">
-      <label class="label" for="item-name-input">2. What is it?</label>
-      <input type="text" id="item-name-input" placeholder="Blue rain jacket" autocomplete="off">
+      <label class="label ui-field__label" for="item-name-input">2. What is it?</label>
+      <input type="text" class="ui-input" id="item-name-input" placeholder="Blue rain jacket" autocomplete="off">
     </div>
     <div class="field-block">
-      <span class="label">Bought from</span>
-      <div class="chips" id="store-name-chips"></div>
-      <input type="text" id="store-name-other-input" placeholder="Store name" hidden style="margin-top:8px">
+      <span class="label ui-field__label">Bought from</span>
+      <div class="chips ui-segmented" id="store-name-chips"></div>
+      <input type="text" class="ui-input below" id="store-name-other-input" placeholder="Store name" hidden>
     </div>
     <div class="field-block">
-      <span class="label">3. Where does it go back?</span>
-      <div class="chips" id="drop-off-chips"></div>
-      <input type="text" id="drop-off-other-input" placeholder="Where to drop it off" hidden style="margin-top:8px">
+      <span class="label ui-field__label">3. Where does it go back?</span>
+      <div class="chips ui-segmented" id="drop-off-chips"></div>
+      <input type="text" class="ui-input below" id="drop-off-other-input" placeholder="Where to drop it off" hidden>
     </div>
     <div class="field-block">
-      <span class="label">4. Return by</span>
-      <div class="chips" id="deadline-chips"></div>
-      <input type="date" id="deadline-date-input" style="margin-top:8px">
+      <span class="label ui-field__label">4. Return by</span>
+      <div class="chips ui-segmented" id="deadline-chips"></div>
+      <input type="date" class="ui-input below" id="deadline-date-input">
       <p class="hint" id="deadline-hint"></p>
     </div>
     <div class="field-block">
-      <span class="label">5. Whose return?</span>
-      <div class="chips" id="owner-chips"></div>
-      <button type="button" class="surprise-toggle" id="surprise-toggle" aria-pressed="false">
-        <span class="tile">GIFT</span>
+      <span class="label ui-field__label">5. Whose return?</span>
+      <div class="chips ui-segmented" id="owner-chips"></div>
+      <button type="button" class="ui-card option-row" id="surprise-toggle" aria-pressed="false">
+        <span class="ui-icon" id="surprise-toggle-icon"></span>
         <span><span class="title-line">Keep it a surprise</span><span class="meta" id="surprise-toggle-hint"></span></span>
-        <span class="switch" aria-hidden="true"><span id="surprise-toggle-state">Off</span></span>
+        <span class="ui-switch" id="surprise-toggle-state" aria-hidden="true" aria-checked="false"></span>
       </button>
     </div>
     <details class="field-block" id="more-details">
-      <summary class="label" style="cursor:pointer;min-height:44px">More details (optional)</summary>
+      <summary class="label ui-field__label summary">More details (optional)</summary>
       <div class="field-block">
-        <span class="label">Take with you</span>
-        <div class="chips" id="bring-chips"></div>
+        <span class="label ui-field__label">Take with you</span>
+        <div class="chips ui-segmented" id="bring-chips"></div>
       </div>
       <div class="field-block">
-        <span class="label">Who's taking it?</span>
-        <div class="chips" id="assignee-chips"></div>
+        <span class="label ui-field__label">Who's taking it?</span>
+        <div class="chips ui-segmented" id="assignee-chips"></div>
       </div>
       <div class="field-block">
-        <label class="label" for="order-number-input">Order number</label>
-        <input type="text" id="order-number-input" autocomplete="off">
+        <label class="label ui-field__label" for="order-number-input">Order number</label>
+        <input type="text" class="ui-input" id="order-number-input" autocomplete="off">
       </div>
       <div class="field-block">
-        <label class="label" for="refund-amount-input">Refund expected ($)</label>
-        <input type="number" id="refund-amount-input" inputmode="decimal" step="0.01" min="0">
+        <label class="label ui-field__label" for="refund-amount-input">Refund expected ($)</label>
+        <input type="number" class="ui-input" id="refund-amount-input" inputmode="decimal" step="0.01" min="0">
       </div>
       <div class="field-block">
-        <label class="label" for="notes-input">Notes</label>
-        <textarea id="notes-input" placeholder="Only return the sealer, keep the mattresses"></textarea>
+        <label class="label ui-field__label" for="notes-input">Notes</label>
+        <textarea class="ui-input" id="notes-input" placeholder="Only return the sealer, keep the mattresses"></textarea>
       </div>
     </details>
-    <div class="warning" id="add-form-warning" hidden></div>
-    <div class="sticky-save"><button type="submit" class="primary" id="save-return-button">Save return</button></div>
+    <div class="ui-anomaly ui-anomaly--caution below" id="add-form-warning" hidden></div>
+    <div class="sticky-save"><button type="submit" class="ui-button ui-button--primary" id="save-return-button">Save return</button></div>
   </form>
 </div></div></section>
 
 <section class="sheet" id="detail-sheet" hidden aria-label="Return details"><div class="band"><div class="wrap">
-<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b id="detail-store">Details</b></nav>
+<nav class="crumb ui-header__crumb" aria-label="Where you are"><button type="button" class="ui-button ui-button--secondary icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b id="detail-store">Details</b></nav>
   <div>
     <h1 id="detail-item"></h1>
-    <span class="chip returns" id="detail-status"></span>
+    <span class="ui-pill ui-pill--neutral below" id="detail-status"></span>
     <div id="detail-surprise"></div>
   </div>
   <div id="detail-code"></div>
-  <dl class="facts" id="detail-facts"></dl>
+  <dl class="ui-card facts" id="detail-facts"></dl>
   <ul class="bring" id="detail-bring"></ul>
-  <div class="action-grid" id="detail-actions"></div>
-  <div class="warning" id="detail-confirm" hidden></div>
+  <div class="ui-card action-grid" id="detail-actions"></div>
+  <div class="ui-anomaly ui-anomaly--fault" id="detail-confirm" hidden></div>
   <div id="detail-receipt"></div>
 </div></div></section>
 
 <section class="sheet" id="email-sheet" hidden aria-label="The return email"><div class="band"><div class="wrap">
-<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" id="email-back-button" aria-label="Back to the return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><span id="email-crumb-store">Return</span><span aria-hidden="true">›</span><b>Email</b></nav>
+<nav class="crumb ui-header__crumb" aria-label="Where you are"><button type="button" class="ui-button ui-button--secondary icon-button" id="email-back-button" aria-label="Back to the return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><span id="email-crumb-store">Return</span><span aria-hidden="true">›</span><b>Email</b></nav>
   <p class="soft" id="email-status">Opening the email</p>
   <iframe id="email-frame" class="email-frame" title="The return email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
 </div></div></section>
@@ -169,37 +169,37 @@
 <!-- Needs you: returns missing a code, late, or with a slow refund. Opened from the bell at the top. -->
 <!-- Surprises: your own gift returns, kept off the main list. Opened from the gift at the top. -->
 <section class="sheet" id="surprises-sheet" hidden aria-label="Surprises"><div class="band"><div class="wrap">
-<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Surprises</b></nav>
+<nav class="crumb ui-header__crumb" aria-label="Where you are"><button type="button" class="ui-button ui-button--secondary icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Surprises</b></nav>
   <section id="surprises-list" aria-label="Surprises"></section>
 </div></div></section>
 
 <section class="sheet" id="needs-sheet" hidden aria-label="Needs you"><div class="band"><div class="wrap">
-<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Needs you</b></nav>
+<nav class="crumb ui-header__crumb" aria-label="Where you are"><button type="button" class="ui-button ui-button--secondary icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Needs you</b></nav>
   <section id="needs-you" aria-label="Needs you"></section>
 </div></div></section>
 
 <section class="sheet store-sheet" id="store-sheet" hidden aria-label="In-store mode"><div class="band"><div class="wrap" id="store-content"></div></div></section>
 
 <section class="sheet" id="setup-sheet" hidden aria-label="Settings and help"><div class="band"><div class="wrap">
-<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Settings and help</b></nav>
+<nav class="crumb ui-header__crumb" aria-label="Where you are"><button type="button" class="ui-button ui-button--secondary icon-button" data-close-sheet aria-label="Back to Returns"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg></button><span>Returns</span><span aria-hidden="true">›</span><b>Settings and help</b></nav>
   <h1>Settings and help</h1>
-  <dl class="facts" id="settings-facts"></dl>
+  <dl class="ui-card facts" id="settings-facts"></dl>
   <!-- Phone alerts: a notification on this phone when a return is added for this person (see PhoneAlerts.gs). -->
-  <button type="button" class="surprise-toggle alerts-toggle" id="alerts-toggle" aria-pressed="false">
-    <span class="tile" id="alerts-toggle-icon"></span>
+  <button type="button" class="ui-card option-row" id="alerts-toggle" aria-pressed="false">
+    <span class="ui-icon" id="alerts-toggle-icon"></span>
     <span><span class="title-line">Alerts on this phone</span><span class="meta" id="alerts-toggle-hint"></span></span>
-    <span class="switch" aria-hidden="true"><span id="alerts-toggle-state">Off</span></span>
+    <span class="ui-switch" id="alerts-toggle-state" aria-hidden="true" aria-checked="false"></span>
   </button>
-  <div class="action-grid">
-    <button type="button" id="change-person-button">Change name</button>
-    <button type="button" id="refresh-button">Refresh now</button>
-    <button type="button" class="danger wide" id="disconnect-button">Disconnect this phone</button>
+  <div class="ui-card action-grid">
+    <button type="button" class="ui-button ui-button--secondary" id="change-person-button">Change name</button>
+    <button type="button" class="ui-button ui-button--secondary" id="refresh-button">Refresh now</button>
+    <button type="button" class="ui-button ui-button--secondary wide" id="disconnect-button">Disconnect this phone</button>
   </div>
   <h2>How to use it</h2>
-  <ol class="setup" id="setup-steps"></ol>
+  <ol class="ui-card setup" id="setup-steps"></ol>
 </div></div></section>
 
-<div class="toast" id="toast" hidden role="status"></div>
+<div class="ui-toast toast" id="toast" hidden role="status"></div>
 
 <script src="qrcode.js"></script>
 <script src="app.js"></script>

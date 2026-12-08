@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ID}} · {{TITLE}}</title>
+<!-- In an app this path points at the vendored spec; on submit it is rewritten for the spec repo. -->
+<link rel="stylesheet" href="../../ui-spec/dist/standard.css">
+<style>
+  /* Proposal page layout only. Everything inside the screens uses the spec's tokens and .ui-* classes. */
+  body { padding: var(--space-16) var(--space-32); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; margin-bottom: var(--space-16); }
+  .bar h1 { font: 500 28px/1.1 var(--font-display); letter-spacing: -0.02em; margin: 0 var(--space-16) 0 0; }
+  .stage { display: grid; gap: var(--space-16); }
+  .stage.is-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .label { font: 500 12px var(--font-sans); color: var(--ink-muted); margin-bottom: var(--space-8); }
+  @media (max-width: 900px) { .stage.is-side { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <h1>{{ID}} · {{TITLE}}</h1>
+    <div class="ui-segmented" id="view"><button aria-pressed="false" data-value="before">Before</button><button aria-pressed="true" data-value="after">After</button><button aria-pressed="false" data-value="side">Side by side</button></div>
+    <div class="ui-segmented" id="theme"><button aria-pressed="true" data-value="light">Day</button><button aria-pressed="false" data-value="dark">Night</button></div>
+    <div class="ui-segmented" id="state"><button aria-pressed="true" data-value="normal">Normal</button><button aria-pressed="false" data-value="empty">Empty</button><button aria-pressed="false" data-value="worst">Worst case</button></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <section id="before">
+      <div class="label">Before · the app today, using the nearest existing pattern</div>
+      <!-- TODO: build the current screen here with the spec's classes. Make it interactive. -->
+    </section>
+    <section id="after">
+      <div class="label">After · the proposal</div>
+      <!-- TODO: build the proposed screen here. Every state in the State control must work. -->
+    </section>
+  </div>
+
+<script>
+/* Page controls: view, theme and data state. Add the proposal's own interactions below. */
+(function () {
+  "use strict";
+  var current = { view: "after", theme: "light", state: "normal" };
+  function apply() {
+    document.documentElement.setAttribute("data-theme", current.theme);
+    document.documentElement.setAttribute("data-state", current.state);
+    document.getElementById("before").hidden = current.view === "after";
+    document.getElementById("after").hidden = current.view === "before";
+    document.getElementById("stage").classList.toggle("is-side", current.view === "side");
+  }
+  ["view", "theme", "state"].forEach(function (key) {
+    var group = document.getElementById(key);
+    group.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-value]");
+      if (!button) { return; }
+      group.querySelectorAll("button").forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
+      current[key] = button.dataset.value;
+      apply();
+    });
+  });
+  apply();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Home · phone · UI/UX Standard v3</title>
+<link rel="stylesheet" href="../dist/standard.css">
+<style>
+  /* Fixed device frame for the reference only; a real app uses the full viewport. */
+  body.frame { padding: 16px; }
+  body.frame .ui-phone { width: 390px; height: 844px; border-radius: 40px; box-shadow: var(--shadow-raised); }
+  .ui-phone__scroller { scrollbar-width: none; }
+</style>
+</head>
+<body class="frame">
+<div class="ui-phone" id="phone">
+  <div class="ui-phone__compact" id="compact"><b>Home</b><span class="ui-value" style="background: var(--surface-sunk); border-radius: var(--radius-8); padding: 4px 8px">64%</span><span class="ui-phone__compact-end"><span class="ui-pill ui-pill--accent">Needs you 2</span></span></div>
+  <div class="ui-phone__scroller" id="scroller">
+    <div class="ui-phone__header"><div><div class="ui-meta ui-phone__context">Mon 7 Dec · 08:24</div><h1 class="ui-phone__title">Home</h1></div></div>
+    <div class="ui-phone__body" id="body"></div>
+  </div>
+</div>
+<script src="../dist/standard.js"></script>
+<script>
+(function () {
+  "use strict";
+  var ui = window.UIStandard;
+  var parameters = new URLSearchParams(location.search);
+  if (parameters.get("theme")) { document.documentElement.setAttribute("data-theme", parameters.get("theme")); }
+  var rows = [["shield", "Security", "6 of 6 locked · alarm Home"], ["bolt", "Energy", "Battery 64% · solar 3.1 kW"], ["thermometer", "Climate", "68° inside · set to 70°"], ["pool", "Pool", "62° · pump off"], ["light", "Lights", "3 on"], ["camera", "Cameras", "4 events today · last 08:02"], ["drop", "Water heater", "Propane · 120°"], ["pulse", "System health", "7 integrations · 1 slow"]];
+  document.getElementById("body").innerHTML =
+    '<section class="ui-card"><div style="display:flex;align-items:flex-end;justify-content:space-between"><div><div class="ui-label">Battery</div><div class="ui-hero" style="font-size:64px">64<span class="ui-hero__unit" style="font-size:26px">%</span></div></div><div class="ui-delta"><b class="ui-delta__chip">↑ 12%</b></div></div></section>' +
+    '<section class="ui-card"><div class="ui-card__head">' + ui.iconTile("check", { variant: "accent", small: true }) + 'Needs you <span class="ui-count">2</span></div><div class="ui-queue"><div class="ui-queue__item ui-queue__item--first"><div class="ui-queue__meta"><span>garage_door_01</span><span>22 min</span></div><div class="ui-queue__title">Garage door is open</div><div class="ui-queue__actions"><button class="ui-button ui-button--accent">Close</button><button class="ui-button ui-button--secondary">Leave open</button></div></div><button class="ui-queue__compact"><b>Phone cast to kitchen speaker</b><span>6 min</span></button></div></section>' +
+    rows.map(function (row) { return '<button class="ui-list-row">' + ui.iconTile(row[0]) + "<div><b>" + row[1] + "</b><span>" + row[2] + '</span></div><span class="ui-list-row__chevron">›</span></button>'; }).join("");
+
+  /* Fallback only where CSS scroll-driven animation is missing. */
+  if (!(window.CSS && CSS.supports("animation-timeline: scroll()"))) {
+    var scroller = document.getElementById("scroller");
+    scroller.addEventListener("scroll", function () { document.getElementById("compact").classList.toggle("is-shown", scroller.scrollTop > 112); }, { passive: true });
+  }
+})();
+</script>
+</body>
+</html>

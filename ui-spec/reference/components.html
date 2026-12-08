@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Components · UI/UX Standard v3</title>
+<link rel="stylesheet" href="../dist/standard.css">
+<style>
+  /* Specimen sheet layout only. */
+  body { padding: var(--space-32); }
+  .sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16); max-width: 1200px; }
+  .specimen { padding: var(--space-24); }
+  .specimen h2 { font: 600 15px/1.3 var(--font-display); margin: 0 0 var(--space-16); }
+  .specimen h3 { font: 500 12px/1.3 var(--font-sans); color: var(--ink-muted); margin: var(--space-16) 0 var(--space-8); }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-8); }
+  .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <section class="ui-card specimen" id="buttons">
+    <h2>Buttons</h2>
+    <div class="ui-row-inline">
+      <button class="ui-button ui-button--primary">Primary</button>
+      <button class="ui-button ui-button--accent">Accent</button>
+      <button class="ui-button ui-button--secondary">Secondary</button>
+      <button class="ui-button ui-button--quiet">Quiet</button>
+      <button class="ui-button ui-button--primary" disabled>Disabled</button>
+    </div>
+    <h3>Small · pressed (primary and accent flip their light)</h3>
+    <div class="ui-row-inline">
+      <button class="ui-button ui-button--primary ui-button--small">Open charger</button>
+      <button class="ui-button ui-button--primary ui-button--small" style="translate: 0 1px; box-shadow: var(--shadow-pressed)">Pressed</button>
+      <button class="ui-button ui-button--accent ui-button--small" style="translate: 0 1px; box-shadow: var(--shadow-pressed)">Pressed</button>
+      <button class="ui-button ui-button--secondary ui-button--small" style="transform: scale(0.97)">Pressed</button>
+    </div>
+  </section>
+
+  <section class="ui-card specimen" id="controls">
+    <h2>Controls</h2>
+    <div class="ui-row-inline">
+      <div class="ui-segmented" role="group"><button aria-pressed="true">Today</button><button aria-pressed="false">7 days</button><button aria-pressed="false">30 days</button></div>
+      <button class="ui-switch" role="switch" aria-checked="true" aria-label="On"></button>
+      <button class="ui-switch" role="switch" aria-checked="false" aria-label="Off"></button>
+      <span class="ui-check" role="checkbox" aria-checked="true"><svg class="ui-svg" viewBox="0 0 24 24" style="width:14px;height:14px;stroke-width:3"><path d="M5 12l5 5L20 7"/></svg></span>
+      <span class="ui-check" role="checkbox" aria-checked="false"></span>
+    </div>
+    <h3>Pills and counts</h3>
+    <div class="ui-row-inline">
+      <span class="ui-pill ui-pill--healthy">Healthy</span>
+      <span class="ui-pill ui-pill--neutral">Armed</span>
+      <span class="ui-pill ui-pill--caution">Slow · 3.1×</span>
+      <span class="ui-pill ui-pill--fault">5 drops</span>
+      <span class="ui-pill ui-pill--accent">Waiting on you</span>
+      <span class="ui-count">2</span>
+    </div>
+  </section>
+
+  <section class="ui-card specimen" id="forms">
+    <h2>Forms</h2>
+    <div class="ui-grid" style="grid-template-columns: 1fr 1fr">
+      <label class="ui-field"><span class="ui-field__label">Display name</span><input class="ui-input" value="Weather Station"><span class="ui-field__hint">Entity id: weather_station_01</span></label>
+      <label class="ui-field"><span class="ui-field__label">Return by</span><input class="ui-input" aria-invalid="true" value="31 Feb"><span class="ui-field__error">That date doesn't exist.</span></label>
+      <label class="ui-field"><span class="ui-field__label">Room</span><select class="ui-select"><option>Garage</option><option>Kitchen</option></select></label>
+      <label class="ui-field"><span class="ui-field__label">Search</span><input class="ui-input" placeholder="Devices, rooms, automations"></label>
+    </div>
+  </section>
+
+  <section class="ui-card specimen" id="icons">
+    <h2>Icon tiles</h2>
+    <div class="ui-row-inline" id="iconRow"></div>
+    <h3>Neutral · solid (active) · accent (your turn) · caution · fault · small</h3>
+  </section>
+
+  <section class="ui-card specimen wide" id="tiles">
+    <h2>Device tiles</h2>
+    <div class="tiles" id="tileRow"></div>
+    <h3>Off is sunk · on is raised with a solid icon · caution when "on" is the problem · unavailable fades</h3>
+  </section>
+
+  <section class="ui-card specimen" id="queue">
+    <h2>Needs you</h2>
+    <div class="ui-queue">
+      <div class="ui-queue__item ui-queue__item--first"><div class="ui-queue__meta"><span>return_center.order_4471</span><span>2 days</span></div><div class="ui-queue__title">Return window closes Friday</div><div class="ui-queue__reason">Amazon · running shoes · $89.99</div><div class="ui-queue__actions"><button class="ui-button ui-button--accent ui-button--small">Start return</button><button class="ui-button ui-button--secondary ui-button--small">Keep it</button></div></div>
+      <button class="ui-queue__compact"><b>Pool pump running, no flow</b><span>8 min</span></button>
+    </div>
+    <h3>Empty</h3>
+    <div class="ui-empty">Nothing needs you</div>
+  </section>
+
+  <section class="ui-card specimen" id="anomalies">
+    <h2>Anomaly line</h2>
+    <div class="ui-anomaly ui-anomaly--caution" id="cautionLine"></div>
+    <div style="height: var(--space-8)"></div>
+    <div class="ui-anomaly ui-anomaly--fault" id="faultLine"></div>
+    <h3>Data states</h3>
+    <div class="ui-stat"><span class="ui-stat__label">Pool temperature</span><span></span><span class="ui-stat__value">81° <span class="ui-stale">as of 06:12</span></span></div>
+    <div class="ui-stat"><span class="ui-stat__label">Govee strip</span><span></span><span class="ui-stat__value ui-unavailable">Unavailable</span></div>
+    <div class="ui-stat"><span class="ui-stat__label">Grid import</span><span></span><span class="ui-stat__value"><span class="ui-loading">0.00 kW</span></span></div>
+  </section>
+
+  <section class="ui-card specimen" id="data">
+    <h2>Data</h2>
+    <div class="ui-table" style="grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1fr)" id="table"></div>
+  </section>
+
+  <section class="ui-card specimen" id="overlays">
+    <h2>Overlays</h2>
+    <div class="ui-sheet" style="--origin: top left; max-width: 340px">
+      <div class="ui-card__head" style="margin-bottom: var(--space-8)">Close the garage door?</div>
+      <p class="ui-muted" style="margin: 0 0 var(--space-16)">Nobody is in the garage. The door takes about 12 seconds.</p>
+      <div class="ui-row-inline"><button class="ui-button ui-button--primary ui-button--small">Close</button><button class="ui-button ui-button--secondary ui-button--small">Cancel</button></div>
+    </div>
+    <h3>Toast</h3>
+    <div class="ui-toast">Garage door closed<button class="ui-button ui-button--quiet ui-button--small">Undo</button></div>
+  </section>
+
+</div>
+<script src="../dist/standard.js"></script>
+<script>
+(function () {
+  "use strict";
+  var ui = window.UIStandard;
+  var parameters = new URLSearchParams(location.search);
+  if (parameters.get("theme")) { document.documentElement.setAttribute("data-theme", parameters.get("theme")); }
+
+  document.getElementById("iconRow").innerHTML = ui.iconTile("bolt") + ui.iconTile("battery", { variant: "solid" }) + ui.iconTile("check", { variant: "accent" }) + ui.iconTile("alert", { variant: "caution" }) + ui.iconTile("alert", { variant: "fault" }) + ui.iconTile("light", { small: true });
+
+  var tiles = [["Porch light", "light", "", "Off"], ["Kitchen", "light", "is-on", "100%"], ["Garage door", "garage", "is-caution", "Open 22 min"], ["Govee strip", "light", "is-unavailable", "since 02:14"]];
+  document.getElementById("tileRow").innerHTML = tiles.map(function (tile) {
+    return '<button class="ui-tile ' + tile[2] + '">' + ui.iconTile(tile[1]) + '<span class="ui-tile__name">' + tile[0] + '</span><span class="ui-tile__state">' + tile[3] + "</span></button>";
+  }).join("");
+
+  document.getElementById("cautionLine").innerHTML = ui.iconTile("alert", { variant: "caution", small: true }) + '<p class="ui-anomaly__text"><b>Keypad controller is 3.1× slower since 07:40.</b> 9 keypads queued.</p><button class="ui-button ui-button--primary ui-button--small">Open</button>';
+  document.getElementById("faultLine").innerHTML = ui.iconTile("alert", { variant: "fault", small: true }) + '<p class="ui-anomaly__text"><b>Frigate stopped recording at 03:12.</b> Disk 100% full.</p><button class="ui-button ui-button--secondary ui-button--small">Trace</button>';
+
+  var rows = [["Zigbee2MQTT", "192.168.2.10 · 64 devices", "........................", "healthy", "Healthy"], ["Node-RED · Keypad Controller", "flows/keypad_controller", "....................cccc", "caution", "Slow since 20:00"], ["Govee lights", "govee_lan · 11 devices", "..f.....ff......f..fff..", "fault", "5 drops"], ["Music Assistant", "music_assistant", "........................", "accent", "Waiting on you"]];
+  var letters = { ".": "", c: "is-caution", f: "is-fault", _: "is-empty" };
+  document.getElementById("table").innerHTML = '<div class="ui-table__head">Integration</div><div class="ui-table__head">Last 24 hours</div><div class="ui-table__head ui-table__end">Status</div>' + rows.map(function (row) {
+    return '<div class="ui-table__name"><b>' + row[0] + "</b><span>" + row[1] + '</span></div><div><div class="ui-ticks">' + row[2].split("").map(function (letter) { return '<i class="' + letters[letter] + '"></i>'; }).join("") + '</div></div><div class="ui-table__end"><span class="ui-pill ui-pill--' + row[3] + '">' + row[4] + "</span></div>";
+  }).join("");
+})();
+</script>
+</body>
+</html>

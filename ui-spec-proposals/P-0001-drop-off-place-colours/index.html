@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P-0001 · Colour marks for drop-off places in a list</title>
+<!-- In an app this path points at the vendored spec; on submit it is rewritten for the spec repo. -->
+<link rel="stylesheet" href="../../ui-spec/dist/standard.css">
+<style>
+  /* Proposal page layout only. Everything inside the screens uses the spec's tokens and .ui-* classes. */
+  body { padding: var(--space-16) var(--space-32); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; margin-bottom: var(--space-16); }
+  .bar h1 { font: 500 28px/1.1 var(--font-display); letter-spacing: -0.02em; margin: 0 var(--space-16) 0 0; }
+  .stage { display: grid; gap: var(--space-16); }
+  .stage.is-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .label { font: 500 12px var(--font-sans); color: var(--ink-muted); margin-bottom: var(--space-8); }
+  .phone { max-width: 390px; display: flex; flex-direction: column; gap: var(--space-8); }
+  .place-heading { display: flex; align-items: center; gap: var(--space-8); margin: var(--space-16) 0 var(--space-8); font: 500 13px/1.3 var(--font-sans); color: var(--ink-muted); }
+  .list { padding: 0; gap: 0; }
+  .row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: var(--space-16); align-items: center; min-height: 64px; padding: var(--space-8) var(--space-16); }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .row.caution { background: var(--caution-tint); }
+  .row.caution .ui-meta { color: var(--caution-deep); }
+  .title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .text { min-width: 0; }
+  .end { text-align: right; white-space: nowrap; }
+  .ui-icon svg { width: 20px; height: 20px; }
+  .ui-icon--small svg { width: 16px; height: 16px; }
+  /* ---- PROPOSED (would move into standard.css): group marks. Up to four groups in one list
+     (drop-off places, people) get a mark colour on their icon tiles only. Taken from the data palette. ---- */
+  :root, [data-theme] { --group-1: var(--data-water); --group-2: var(--data-grid); --group-3: var(--data-battery); --group-4: var(--data-load); }
+  .ui-icon--group-1 { background: var(--group-1); color: var(--on-accent); }
+  .ui-icon--group-2 { background: var(--group-2); color: var(--on-accent); }
+  .ui-icon--group-3 { background: var(--group-3); color: var(--on-accent); }
+  .ui-icon--group-4 { background: var(--group-4); color: var(--on-accent); }
+  @media (max-width: 900px) { .stage.is-side { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <h1>P-0001 · Colour marks for drop-off places in a list</h1>
+    <div class="ui-segmented" id="view"><button aria-pressed="false" data-value="before">Before</button><button aria-pressed="true" data-value="after">After</button><button aria-pressed="false" data-value="side">Side by side</button></div>
+    <div class="ui-segmented" id="theme"><button aria-pressed="true" data-value="light">Day</button><button aria-pressed="false" data-value="dark">Night</button></div>
+    <div class="ui-segmented" id="state"><button aria-pressed="true" data-value="normal">Normal</button><button aria-pressed="false" data-value="empty">Empty</button><button aria-pressed="false" data-value="worst">Worst case</button></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <section id="before">
+      <div class="label">Before · the app today, using the nearest existing pattern</div>
+      <div class="phone" data-screen="before"></div>
+    </section>
+    <section id="after">
+      <div class="label">After · the proposal</div>
+      <div class="phone" data-screen="after"></div>
+    </section>
+  </div>
+
+<script>
+/* Page controls: view, theme and data state. Add the proposal's own interactions below. */
+(function () {
+  "use strict";
+  var current = { view: "after", theme: "light", state: "normal" };
+  function apply() {
+    document.documentElement.setAttribute("data-theme", current.theme);
+    document.documentElement.setAttribute("data-state", current.state);
+    document.getElementById("before").hidden = current.view === "after";
+    document.getElementById("after").hidden = current.view === "before";
+    document.getElementById("stage").classList.toggle("is-side", current.view === "side");
+  }
+  ["view", "theme", "state"].forEach(function (key) {
+    var group = document.getElementById(key);
+    group.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-value]");
+      if (!button) { return; }
+      group.querySelectorAll("button").forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
+      current[key] = button.dataset.value;
+      apply();
+    });
+  });
+  apply();
+})();
+</script>
+<script>
+/* The Returns home list, grouped by drop-off place. Sample data, shaped like the app's examples. */
+(function () {
+  "use strict";
+  var pin = '<svg viewBox="0 0 24 24" class="ui-svg"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg>';
+  var code = '<svg viewBox="0 0 24 24" class="ui-svg"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2m4 0v2m-6 4h6"/></svg>';
+  var parcel = '<svg viewBox="0 0 24 24" class="ui-svg"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Zm0 0L12 12l9-4.5M12 12v9"/></svg>';
+  var data = {
+    normal: [
+      { place: "Whole Foods", items: [["Rain jacket, size M (sample)", "Amazon", "Dec 10", "2 days", true, true]] },
+      { place: "Kohl's store", items: [["Kids snow boots (sample)", "Kohl's", "Dec 20", "12 days", false, false]] },
+      { place: "UPS Store", items: [["Phone tripod (sample)", "Amazon", "Dec 28", "20 days", true, false], ["Desk lamp (sample)", "Target", "Jan 4", "27 days", true, false]] }
+    ],
+    empty: [],
+    worst: [
+      { place: "The UPS Store on Northeast Martin Luther King Junior Boulevard", items: [["Extremely long item name that keeps going past the edge (sample)", "Amazon", "Dec 9", "1 day", true, true]] },
+      { place: "FedEx", items: [["Sample item", "Best Buy", "Dec 11", "3 days", false, false]] },
+      { place: "Staples", items: [["Sample item", "Walmart", "Dec 12", "4 days", true, false]] },
+      { place: "Whole Foods", items: [["Sample item", "Amazon", "Dec 15", "7 days", true, false]] },
+      { place: "USPS", items: [["Fifth place: no mark left", "Etsy", "Dec 30", "22 days", false, false]] }
+    ]
+  };
+  function render(screen, state) {
+    var groups = data[state];
+    if (!groups.length) { return '<div class="ui-empty">Nothing to return</div>'; }
+    return groups.map(function (group, index) {
+      var mark = screen === "after" && index < 4 ? " ui-icon--group-" + (index + 1) : "";
+      return '<div class="place-heading"><span class="ui-icon ui-icon--small' + mark + '">' + pin + '</span><span>' + UIEsc(group.place) + '</span><span class="ui-pill ui-pill--neutral">' + group.items.length + '</span></div>' +
+        '<div class="ui-card list">' + group.items.map(function (item) {
+          var tile = item[4] ? (screen === "after" && mark ? "ui-icon" + mark : "ui-icon ui-icon--solid") : "ui-icon";
+          return '<div class="row' + (item[5] ? " caution" : "") + '" tabindex="0"><span class="' + tile + '">' + (item[4] ? code : parcel) + '</span><div class="text"><div class="title">' + UIEsc(item[0]) + '</div><div class="ui-meta">' + UIEsc(item[1]) + '</div></div><div class="end"><div class="ui-value">' + item[2] + '</div><div class="ui-meta">' + item[3] + '</div></div></div>';
+        }).join("") + '</div>';
+    }).join("");
+  }
+  function UIEsc(text) { return String(text).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function draw() {
+    var state = document.documentElement.getAttribute("data-state") || "normal";
+    document.querySelectorAll("[data-screen]").forEach(function (phone) {
+      phone.innerHTML = '<div class="ui-header__crumb">Returns › Yours</div>' + render(phone.dataset.screen, state);
+    });
+  }
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-state"] });
+  draw();
+})();
+</script>
+</body>
+</html>

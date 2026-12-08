@@ -132,7 +132,7 @@ function otherPeopleText() {
 }
 /** The pill that marks a surprise everywhere it appears. Only its owner ever sees it, because the Sheet hides it from everyone else. */
 function surpriseChipHtml() {
-  return '<span class="chip surprise">' + ICONS.gift + " Surprise · hidden from " + escapeHtml(otherPeopleText()) + "</span>";
+  return '<span class="ui-pill ui-pill--neutral pill-icon">' + ICONS.gift + " Surprise · hidden from " + escapeHtml(otherPeopleText()) + "</span>";
 }
 
 /* =========================================================================
@@ -415,7 +415,7 @@ const ICONS = {
 
 /** The breadcrumb at the top of every screen except Home, with one tap back to Home. */
 function breadcrumbHtml(currentPlace, backButtonId) {
-  return '<nav class="crumb" aria-label="Where you are"><button type="button" class="icon-button" id="' + backButtonId + '" aria-label="Back">' + ICONS.back + "</button>" +
+  return '<nav class="crumb ui-header__crumb" aria-label="Where you are"><button type="button" class="ui-button ui-button--secondary icon-button" id="' + backButtonId + '" aria-label="Back">' + ICONS.back + "</button>" +
     '<span>Returns</span><span aria-hidden="true">›</span>' + currentPlace + "</nav>";
 }
 
@@ -471,7 +471,7 @@ function renderHome() {
   const lateCount = toReturn.filter(isLate).length;
   const urgentCount = toReturn.filter(isUrgent).length - lateCount;
   const hero = elementById("home-hero");
-  hero.className = "card " + (lateCount ? "fault" : urgentCount ? "caution" : "returns");
+  hero.className = "ui-card" + (lateCount ? " ui-card--fault" : urgentCount ? " ui-card--caution" : "");
   elementById("home-headline").textContent = isLoading ? "–" : String(toReturn.length);
   elementById("home-hero-unit").textContent = "to return";
   const subline = elementById("home-subline");
@@ -485,7 +485,7 @@ function renderHome() {
 
   const listContainer = elementById("return-list");
   if (applicationState.hasLoadedOnce && applicationState.returnRecords.length === 0 && !applicationState.isShowingExamples) {
-    listContainer.innerHTML = '<div class="empty"><p class="title-line">Your list is empty</p><p class="soft">When you start a return in a store\'s app, take a screenshot of the code. Then share it to Returns from the screenshot preview, or tap <b>Add a return</b> and pick it.</p></div>';
+    listContainer.innerHTML = '<div class="ui-card"><p class="title-line">Your list is empty</p><p class="soft">When you start a return in a store\'s app, take a screenshot of the code. Then share it to Returns from the screenshot preview, or tap <b>Add a return</b> and pick it.</p></div>';
   } else {
     // One section per person: this phone's person first. Inside, what's still to go back, then what's waiting for money.
     const open = [...toReturn, ...waitingForRefund];
@@ -503,12 +503,12 @@ function renderHome() {
     owners.forEach(owner => {
       const records = shownOnList.filter(record => ownerOf(record) === owner);
       const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
-      html += '<h2 class="person-heading"><span class="person-dot">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
-        ' <span class="count">' + records.length + "</span></h2>" +
+      html += '<h2 class="person-heading"><span class="ui-icon ui-icon--small mono">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
+        ' <span class="ui-pill ui-pill--neutral mono">' + records.length + "</span></h2>" +
         (records.length ? placeGroupsHtml(records) : nothingToReturnHtml());
     });
     if (!owners.length) html += nothingToReturnHtml();
-    if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"list\">" + finished.map(rowHtml).join("") + "</div></details>";
+    if (finished.length) html += '<details class="group"><summary>Done <span class="mono soft">' + finished.length + "</span></summary><div class=\"ui-card list\">" + finished.map(rowHtml).join("") + "</div></details>";
     listContainer.innerHTML = isLoading ? "" : html;
     listContainer.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
   }
@@ -524,7 +524,7 @@ function renderHome() {
 
 /** The calm row an empty section shows. */
 function nothingToReturnHtml() {
-  return '<div class="list"><div class="row" style="cursor:default"><div class="tile done">' + ICONS.check + '</div><div><div class="title-line">Nothing to return</div><div class="meta">Returned items stay here until the money is back</div></div><div class="row-end mono soft">0</div></div></div>';
+  return '<div class="ui-card list"><div class="row static"><div class="ui-icon">' + ICONS.check + '</div><div><div class="title-line">Nothing to return</div><div class="meta">Returned items stay here until the money is back</div></div><div class="row-end mono soft">0</div></div></div>';
 }
 
 /** The gift at the top (only when there's at least one surprise) and the Surprises screen it opens. */
@@ -534,7 +534,7 @@ function renderSurprises(surprises) {
   elementById("surprises-badge").textContent = String(surprises.length);
   button.setAttribute("aria-label", plural(surprises.length, "surprise"));
   const container = elementById("surprises-list");
-  container.innerHTML = '<h1 style="margin:0 0 8px">Surprises</h1><p class="soft" style="margin:0 0 16px">Only you see these. They\'re hidden from ' + escapeHtml(otherPeopleText()) + "'s phone and the Family calendar.</p>" +
+  container.innerHTML = '<h1>Surprises</h1><p class="soft below">Only you see these. They\'re hidden from ' + escapeHtml(otherPeopleText()) + "'s phone and the Family calendar.</p>" +
     (surprises.length ? placeGroupsHtml(surprises) : nothingToReturnHtml());
   container.querySelectorAll("[data-return-id]").forEach(row => row.addEventListener("click", () => openDetail(row.dataset.returnId)));
 }
@@ -549,19 +549,20 @@ function renderNeedsYou(isLoading) {
   badge.textContent = String(items.length);
   elementById("needs-you-button").setAttribute("aria-label", items.length ? "Needs you: " + plural(items.length, "item") : "Nothing needs you");
   if (!items.length) {
-    container.innerHTML = '<div class="card done" style="display:flex;gap:16px;align-items:center"><div class="tile done" style="background:var(--done-mid);color:#16171a">' + ICONS.calm + '</div><div class="title-line">Nothing needs you</div></div>';
+    container.innerHTML = '<h1>Needs you</h1><div class="ui-empty below">Nothing needs you</div>';
     return;
   }
-  container.innerHTML = '<h1 style="margin:0 0 16px">Needs you</h1>' + items.map((item, index) => {
+  container.innerHTML = '<h1>Needs you</h1><div class="ui-card below"><div class="ui-queue">' + items.map((item, index) => {
     const record = item.record;
-    // Only the first item carries the screen's one lit button.
-    const buttonClass = index === 0 ? "primary small-button" : "small-button";
-    return '<div class="needs-item' + (index === 0 ? " first" : "") + '">' +
-      '<div class="tile ' + item.kind + (index === 0 ? "" : " quiet") + '">' + item.icon + "</div>" +
-      '<div style="min-width:0"><div class="title-line">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
-      '<div class="meta">' + escapeHtml(item.reason) + (record.createdAt ? ' · added <span class="mono">' + escapeHtml(addedWhen(record.createdAt)) + "</span>" : "") + "</div></div>" +
+    // Only the first item is magenta and carries the screen's one lit (accent) button.
+    const buttonClass = index === 0 ? "ui-button ui-button--accent ui-button--small" : "ui-button ui-button--secondary ui-button--small";
+    const tileClass = index === 0 ? "ui-icon ui-icon--accent" : item.kind === "fault" ? "ui-icon ui-icon--fault" : item.kind === "caution" ? "ui-icon ui-icon--caution" : "ui-icon";
+    return '<div class="ui-queue__item queue-item' + (index === 0 ? " ui-queue__item--first" : "") + '">' +
+      '<div class="' + tileClass + '">' + item.icon + "</div>" +
+      '<div><div class="ui-queue__title">' + escapeHtml(record.itemName || "Unnamed item") + "</div>" +
+      '<div class="ui-queue__reason">' + escapeHtml(item.reason) + (record.createdAt ? ' · added <span class="mono">' + escapeHtml(addedWhen(record.createdAt)) + "</span>" : "") + "</div></div>" +
       '<button type="button" class="' + buttonClass + '" data-needs-action="' + item.action + '" data-needs-id="' + escapeHtml(record.id) + '">' + escapeHtml(item.actionLabel) + "</button></div>";
-  }).join("");
+  }).join("") + "</div></div>";
   container.querySelectorAll("[data-needs-action]").forEach(button => button.addEventListener("click", () => {
     const record = applicationState.returnRecords.find(existing => existing.id === button.dataset.needsId);
     if (!record) return;
@@ -569,6 +570,7 @@ function renderNeedsYou(isLoading) {
   }));
 }
 
+/* ui-spec-pending: P-0001. Not used while places are neutral; kept so the approved version can switch it back on. */
 /**
  * Each drop-off place gets its own colour (the same in both people's lists), so you can see at a glance that
  * returns go to different places. Only calm colours: warm ones are kept for warnings.
@@ -597,44 +599,45 @@ function placeGroupsHtml(records) {
   const placeOf = record => record.dropOffPlace === "Same store" && record.storeName ? record.storeName + " store" : (record.dropOffPlace || "Drop-off not set");
   const places = [];
   toReturn.forEach(record => { if (!places.includes(placeOf(record))) places.push(placeOf(record)); });
-  const groupHtml = (label, icon, groupRecords, isPlace) => '<div class="place-group ' + (isPlace ? placeColourClass(label) : "place-waiting") + '"><h3 class="place-heading"><span class="place-tile">' + icon + "</span><span>" + escapeHtml(label) + '</span><span class="count">' + groupRecords.filter(record => !isReturnedToday(record)).length + "</span></h3>" +
-    '<div class="list">' + groupRecords.map(rowHtml).join("") + "</div></div>";
+  // ui-spec-pending: P-0001 (drop-off place colours). Places are neutral until the proposal is decided.
+  const groupHtml = (label, icon, groupRecords) => '<div class="place-group"><h3 class="place-heading"><span class="ui-icon ui-icon--small">' + icon + "</span><span>" + escapeHtml(label) + '</span><span class="ui-pill ui-pill--neutral mono">' + groupRecords.filter(record => !isReturnedToday(record)).length + "</span></h3>" +
+    '<div class="ui-card list">' + groupRecords.map(rowHtml).join("") + "</div></div>";
   let html = '<div class="person-groups">';
-  places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place), true); });
-  if (waiting.length) html += groupHtml("Waiting for the refund", ICONS.money, waiting, false);
+  places.forEach(place => { html += groupHtml(place, ICONS.pin, toReturn.filter(record => placeOf(record) === place)); });
+  if (waiting.length) html += groupHtml("Waiting for the refund", ICONS.money, waiting);
   return html + "</div>";
 }
 
 /** One 64px row in the list: tile, item and store, then the date on the right. */
 function rowHtml(record) {
   let rowClass = "";
-  let tileHtml = '<div class="tile">' + ICONS.parcel + "</div>";
+  let tileHtml = '<div class="ui-icon">' + ICONS.parcel + "</div>";
   let endHtml = "";
   let detailParts = [record.storeName || "Store not set"];
   if (record.status === STATUS.toReturn) {
     if (isLate(record)) rowClass = "fault"; else if (isUrgent(record)) rowClass = "caution";
     // A saved code makes the tile solid: this return is ready for the store.
-    if (hasCode(record)) tileHtml = '<div class="tile solid">' + ICONS.code + "</div>";
+    if (hasCode(record)) tileHtml = '<div class="ui-icon ui-icon--solid">' + ICONS.code + "</div>";
     // The drop-off place is the group heading above the row, so the row doesn't repeat it.
     if (record.assignedTo) detailParts.push(displayPerson(record.assignedTo) + (record.assignedTo === applicationState.personName ? " are" : " is") + " taking it");
-    endHtml = record.deadlineDate ? '<div class="mono">' + escapeHtml(shortDate(record.deadlineDate)) + '</div><div class="meta">' + escapeHtml(deadlineInWords(record.deadlineDate).replace(" left", "")) + "</div>" : '<div class="meta">No deadline</div>';
+    endHtml = record.deadlineDate ? '<div class="ui-value">' + escapeHtml(shortDate(record.deadlineDate)) + '</div><div class="meta">' + escapeHtml(deadlineInWords(record.deadlineDate).replace(" left", "")) + "</div>" : '<div class="meta">No deadline</div>';
   } else if (record.status === STATUS.returned && record.returnedOn === todayAsDateString()) {
     rowClass = "returned-today";
-    tileHtml = '<div class="tile">' + ICONS.check + "</div>";
+    tileHtml = '<div class="ui-icon">' + ICONS.check + "</div>";
     detailParts = ["Returned today · tap to undo"];
   } else if (record.status === STATUS.returned) {
     if (isRefundLate(record)) rowClass = "caution";
-    tileHtml = '<div class="tile ' + (isRefundLate(record) ? "caution quiet" : "done") + '">' + ICONS.money + "</div>";
+    tileHtml = '<div class="ui-icon' + (isRefundLate(record) ? " ui-icon--caution" : "") + '">' + ICONS.money + "</div>";
     detailParts = [isRefundLate(record) ? "Refund late, check the card" : "Returned " + shortDate(record.returnedOn)];
     endHtml = record.refundAmount ? '<div class="mono">' + escapeHtml(formatMoney(record.refundAmount)) + "</div>" : "";
   } else {
-    tileHtml = '<div class="tile done">' + ICONS.check + "</div>";
+    tileHtml = '<div class="ui-icon">' + ICONS.check + "</div>";
     detailParts = [record.status === STATUS.refunded ? "Refunded " + shortDate(record.refundedOn) : "Kept it"];
     endHtml = record.refundAmount && record.status === STATUS.refunded ? '<div class="mono">' + escapeHtml(formatMoney(record.refundAmount)) + "</div>" : "";
   }
   return '<button type="button" class="row ' + rowClass + '" data-return-id="' + escapeHtml(record.id) + '">' + tileHtml +
-    '<div style="min-width:0"><div class="title-line">' + escapeHtml(record.itemName || "Unnamed item") + '</div><div class="meta">' + detailParts.map(escapeHtml).join(" · ") + "</div>" +
-    (record.isSurprise ? '<span class="chip surprise">' + ICONS.gift + " Surprise</span>" : "") + "</div>" +
+    '<div><div class="title-line">' + escapeHtml(record.itemName || "Unnamed item") + '</div><div class="meta">' + detailParts.map(escapeHtml).join(" · ") + "</div>" +
+    (record.isSurprise ? '<span class="ui-pill ui-pill--neutral pill-icon">' + ICONS.gift + " Surprise</span>" : "") + "</div>" +
     '<div class="row-end">' + endHtml + "</div></button>";
 }
 
@@ -811,8 +814,7 @@ function renderDraftChips() {
   const surpriseButton = elementById("surprise-toggle");
   surpriseButton.hidden = !canBeSurprise;
   surpriseButton.setAttribute("aria-pressed", String(Boolean(draft.isSurprise)));
-  surpriseButton.classList.toggle("on", Boolean(draft.isSurprise));
-  elementById("surprise-toggle-state").textContent = draft.isSurprise ? "On" : "Off";
+  elementById("surprise-toggle-state").setAttribute("aria-checked", String(Boolean(draft.isSurprise)));
   elementById("surprise-toggle-hint").textContent = draft.isSurprise
     ? "Only you will see this. It won't show on " + otherPeopleText() + "'s phone, in their store mode, or on the Family calendar."
     : "Returning a gift? Turn this on and " + otherPeopleText() + " won't see it anywhere in the app.";
@@ -849,7 +851,7 @@ elementById("add-form").addEventListener("click", event => {
   if (group === "store" && value === "__other") elementById("store-name-other-input").focus();
   if (group === "place" && value === "__other") elementById("drop-off-other-input").focus();
 });
-elementById("surprise-toggle").querySelector(".tile").innerHTML = ICONS.gift;
+elementById("surprise-toggle-icon").innerHTML = ICONS.gift;
 elementById("surprise-toggle").addEventListener("click", () => {
   applicationState.draft.isSurprise = !applicationState.draft.isSurprise;
   // A surprise is nobody else's to take back.
@@ -1041,7 +1043,7 @@ function renderDetail() {
   elementById("detail-store").textContent = record.storeName ? record.storeName + " return" : "Details";
   elementById("detail-item").textContent = record.itemName;
   const statusLine = elementById("detail-status");
-  statusLine.className = "chip " + (record.status === STATUS.toReturn ? (isLate(record) ? "fault" : isUrgent(record) ? "caution" : "returns") : (isRefundLate(record) ? "caution" : "done"));
+  statusLine.className = "ui-pill below " + (record.status === STATUS.toReturn ? (isLate(record) ? "ui-pill--fault" : isUrgent(record) ? "ui-pill--caution" : "ui-pill--neutral") : (isRefundLate(record) ? "ui-pill--caution" : "ui-pill--healthy"));
   if (record.status === STATUS.toReturn) statusLine.textContent = deadlineInWords(record.deadlineDate) + ", return by " + friendlyDate(record.deadlineDate) + (record.deadlineIsEstimate ? " (estimated)" : "");
   else if (record.status === STATUS.returned) statusLine.textContent = "Returned " + friendlyDate(record.returnedOn) + (record.returnedBy ? " by " + displayPerson(record.returnedBy).replace(/^You$/, "you") : "") + ". Waiting for the refund.";
   else if (record.status === STATUS.refunded) { statusLine.textContent = "Refunded " + (record.refundedOn ? friendlyDate(record.refundedOn) : ""); }
@@ -1049,8 +1051,8 @@ function renderDetail() {
   elementById("detail-surprise").innerHTML = record.isSurprise ? surpriseChipHtml() : "";
 
   const picture = record.status === STATUS.toReturn ? codePictureHtml(record, "large") : "";
-  elementById("detail-code").innerHTML = picture ? '<div class="code-panel">' + picture + "</div>"
-    : (record.status === STATUS.toReturn ? '<div class="note"><b>No code yet.</b> Start the return in the store\'s app, screenshot the code, then tap Edit and add it.</div>' : "");
+  elementById("detail-code").innerHTML = picture ? '<div class="ui-card code-panel">' + picture + "</div>"
+    : (record.status === STATUS.toReturn ? '<div class="ui-card"><b>No code yet.</b> Start the return in the store\'s app, screenshot the code, then tap Edit and add it.</div>' : "");
 
   const facts = [
     ["Whose", ownerOf(record) ? (ownerOf(record) === applicationState.personName ? "Yours" : ownerOf(record) + "'s") : ""],
@@ -1063,33 +1065,33 @@ function renderDetail() {
     ["Notes", record.notes]
   ].filter(([, value]) => value);
   const monoFacts = ["Order number", "Refund"];
-  elementById("detail-facts").innerHTML = facts.map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd" + (monoFacts.includes(label) ? ' class="mono"' : "") + ">" + escapeHtml(value) + "</dd>").join("");
-  elementById("detail-bring").innerHTML = (record.bringItems || []).map(item => "<li>Bring: " + escapeHtml(item) + "</li>").join("");
+  elementById("detail-facts").innerHTML = facts.map(([label, value]) => '<dt class="ui-label">' + escapeHtml(label) + "</dt><dd" + (monoFacts.includes(label) ? ' class="mono"' : "") + ">" + escapeHtml(value) + "</dd>").join("");
+  elementById("detail-bring").innerHTML = (record.bringItems || []).map(item => '<li class="ui-pill ui-pill--neutral">Bring: ' + escapeHtml(item) + "</li>").join("");
 
   const actions = [];
   if (record.status === STATUS.toReturn) {
-    actions.push('<button type="button" class="primary wide" data-action="mark-returned">Mark as returned</button>');
-    if (record.deadlineDate && !record.calendarEventId) actions.push('<a class="button wide" target="_blank" rel="noopener" href="' + escapeHtml(googleCalendarLink(record)) + '">Add reminder to Google Calendar</a>');
-    actions.push('<button type="button" data-action="edit">Edit</button>');
-    actions.push('<button type="button" data-action="keep">Keep it instead</button>');
+    actions.push('<button type="button" class="ui-button ui-button--primary wide" data-action="mark-returned">Mark as returned</button>');
+    if (record.deadlineDate && !record.calendarEventId) actions.push('<a class="ui-button ui-button--secondary wide" target="_blank" rel="noopener" href="' + escapeHtml(googleCalendarLink(record)) + '">Add reminder to Google Calendar</a>');
+    actions.push('<button type="button" class="ui-button ui-button--secondary" data-action="edit">Edit</button>');
+    actions.push('<button type="button" class="ui-button ui-button--secondary" data-action="keep">Keep it instead</button>');
   } else if (record.status === STATUS.returned) {
-    actions.push('<button type="button" class="primary wide" data-action="mark-refunded">Refund arrived</button>');
-    actions.push('<button type="button" data-action="add-receipt">' + (record.receiptImageFileId ? "Replace receipt photo" : "Add receipt photo") + "</button>");
-    actions.push('<button type="button" data-action="undo-returned">Not returned yet</button>');
+    actions.push('<button type="button" class="ui-button ui-button--primary wide" data-action="mark-refunded">Refund arrived</button>');
+    actions.push('<button type="button" class="ui-button ui-button--secondary" data-action="add-receipt">' + (record.receiptImageFileId ? "Replace receipt photo" : "Add receipt photo") + "</button>");
+    actions.push('<button type="button" class="ui-button ui-button--secondary" data-action="undo-returned">Not returned yet</button>');
   } else {
-    actions.push('<button type="button" data-action="reopen">Put back on the list</button>');
-    actions.push('<button type="button" data-action="edit">Edit</button>');
+    actions.push('<button type="button" class="ui-button ui-button--secondary" data-action="reopen">Put back on the list</button>');
+    actions.push('<button type="button" class="ui-button ui-button--secondary" data-action="edit">Edit</button>');
   }
   // The saved copy opens on either phone. The Gmail link is only a fallback for returns from before copies were kept.
-  if (record.emailCopyFileId) actions.push('<button type="button" class="wide" data-action="open-email">' + ICONS.mail + " Open the email</button>");
-  else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) actions.push('<a class="button wide" target="_blank" rel="noopener" href="' + escapeHtml(record.sourceEmailUrl) + '">Open the email in Gmail</a>');
-  actions.push('<button type="button" class="danger wide" data-action="delete">Delete</button>');
+  if (record.emailCopyFileId) actions.push('<button type="button" class="ui-button ui-button--secondary wide" data-action="open-email">' + ICONS.mail + " Open the email</button>");
+  else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) actions.push('<a class="ui-button ui-button--secondary wide" target="_blank" rel="noopener" href="' + escapeHtml(record.sourceEmailUrl) + '">Open the email in Gmail</a>');
+  actions.push('<button type="button" class="ui-button ui-button--secondary wide" data-action="delete">Delete</button>');
   elementById("detail-actions").innerHTML = actions.join("");
   elementById("detail-confirm").hidden = true;
 
   const receiptUrl = record.localReceiptUrl || applicationState.pictureUrls[record.receiptImageFileId];
   if (record.receiptImageFileId && !receiptUrl) ensurePictureLoaded(record.receiptImageFileId);
-  elementById("detail-receipt").innerHTML = receiptUrl ? '<p class="label" style="margin-top:20px">Return receipt</p><div class="code-panel"><img alt="Return receipt" src="' + escapeHtml(receiptUrl) + '"></div>' : "";
+  elementById("detail-receipt").innerHTML = receiptUrl ? '<p class="label ui-label">Return receipt</p><div class="ui-card code-panel"><img alt="Return receipt" src="' + escapeHtml(receiptUrl) + '"></div>' : "";
 }
 
 const receiptInput = document.createElement("input");
@@ -1157,7 +1159,7 @@ elementById("detail-actions").addEventListener("click", async event => {
     else if (action === "delete") {
       // Two taps to delete, so nothing disappears by accident.
       const confirmBox = elementById("detail-confirm");
-      confirmBox.innerHTML = "<p>Delete \"" + escapeHtml(record.itemName) + "\" for both of you? This can't be undone.</p><div class=\"action-grid\"><button type=\"button\" id=\"confirm-delete-button\" class=\"danger\">Delete it</button><button type=\"button\" id=\"cancel-delete-button\">Keep it</button></div>";
+      confirmBox.innerHTML = "<p class=\"ui-anomaly__text\">Delete \"" + escapeHtml(record.itemName) + "\" for both of you? This can't be undone.</p><div class=\"ui-row-inline\"><button type=\"button\" id=\"confirm-delete-button\" class=\"ui-button ui-button--secondary ui-button--small\">Delete it</button><button type=\"button\" id=\"cancel-delete-button\" class=\"ui-button ui-button--quiet ui-button--small\">Keep it</button></div>";
       confirmBox.hidden = false;
       elementById("cancel-delete-button").addEventListener("click", () => { confirmBox.hidden = true; });
       elementById("confirm-delete-button").addEventListener("click", async () => {
@@ -1193,7 +1195,7 @@ function renderStorePlacePicker() {
   const toReturn = groupReturns(applicationState.returnRecords).toReturn;
   const content = elementById("store-content");
   if (!toReturn.length) {
-    content.innerHTML = breadcrumbHtml("<b>At the store</b>", "store-close-button") + '<h1>Nothing to return</h1><div class="card done" style="display:flex;gap:16px;align-items:center"><div class="tile done" style="background:var(--done-mid);color:#16171a">' + ICONS.check + '</div><div class="title-line">Everything is done</div></div>';
+    content.innerHTML = breadcrumbHtml("<b>At the store</b>", "store-close-button") + '<h1>Nothing to return</h1><div class="ui-empty">Everything is done</div>';
     elementById("store-close-button").addEventListener("click", () => closeSheets());
     return;
   }
@@ -1201,9 +1203,9 @@ function renderStorePlacePicker() {
   toReturn.forEach(record => { const place = record.dropOffPlace || "Anywhere"; countsByPlace[place] = (countsByPlace[place] || 0) + 1; });
   const places = Object.entries(countsByPlace).sort((first, second) => second[1] - first[1]);
   content.innerHTML = breadcrumbHtml("<b>At the store</b>", "store-close-button") +
-    '<div><h1>Where are you?</h1><p class="soft" style="margin-top:8px">Tap the place. Each code shows one at a time, big enough to scan.</p></div>' +
-    '<div class="place-list">' + places.map(([place, count]) => '<button type="button" data-place="' + escapeHtml(place) + '"><span class="tile solid">' + ICONS.pin + "</span><span>" + escapeHtml(place) + '</span><span class="mono">' + count + "</span></button>").join("") +
-    '<button type="button" class="primary" data-place="__everything"><span class="tile" style="background:none;color:inherit">' + ICONS.list + '</span><span>Show me everything</span><span class="mono">' + toReturn.length + "</span></button></div>";
+    '<div><h1>Where are you?</h1><p class="soft below">Tap the place. Each code shows one at a time, big enough to scan.</p></div>' +
+    '<div class="place-list">' + places.map(([place, count]) => '<button type="button" class="ui-list-row" data-place="' + escapeHtml(place) + '"><span class="ui-icon">' + ICONS.pin + "</span><b>" + escapeHtml(place) + '</b><span class="mono">' + count + "</span></button>").join("") +
+    '<button type="button" class="ui-button ui-button--primary" data-place="__everything">' + ICONS.list + '<span>Show me everything</span><span class="mono">' + toReturn.length + "</span></button></div>";
   elementById("store-close-button").addEventListener("click", () => closeSheets());
   content.querySelectorAll("[data-place]").forEach(button => button.addEventListener("click", () => startStoreQueue(button.dataset.place)));
 }
@@ -1239,20 +1241,21 @@ function renderStoreCard() {
   const fallbackText = record.orderNumber ? "Order " + record.orderNumber : "No code saved. Give the cashier the item and receipt.";
   const codeHtml = storeSession.showOriginal && hasOriginal ? originalScreenshotHtml(record) : (picture || '<div class="big-text">' + escapeHtml(fallbackText) + "</div>");
   const placeText = storeSession.placeName !== "__everything" ? storeSession.placeName : "Everything";
-  const progressHtml = '<div class="progress" aria-hidden="true">' + storeSession.queueIds.map((recordId, index) => '<i class="' + (index < storeSession.position ? "passed" : index === storeSession.position ? "now" : "") + '"></i>').join("") + "</div>";
-  const deadlineChipClass = isLate(record) ? "fault" : isUrgent(record) ? "caution" : "returns";
+  // Progress through the queue on the spec's tick strip: done and current are ink, still to come are faint.
+  const progressHtml = '<div class="ui-ticks progress" aria-hidden="true">' + storeSession.queueIds.map((recordId, index) => '<i class="' + (index <= storeSession.position ? "" : "is-empty") + '"></i>').join("") + "</div>";
+  const deadlineChipClass = isLate(record) ? "ui-pill--fault" : isUrgent(record) ? "ui-pill--caution" : "ui-pill--neutral";
   content.innerHTML =
     breadcrumbHtml("<span>" + escapeHtml(placeText) + '</span><span aria-hidden="true">›</span><b class="mono">' + (storeSession.position + 1) + " of " + storeSession.queueIds.length + "</b>", "store-exit-button") +
     progressHtml +
     '<div><p class="store-item">' + escapeHtml(record.itemName) + "</p>" +
-    '<span class="chip ' + deadlineChipClass + '">' + escapeHtml(record.storeName || "Store not set") + (record.deadlineDate ? ' · <span class="mono">' + escapeHtml(deadlineInWords(record.deadlineDate).toLowerCase()) + "</span>" : "") + "</span></div>" +
-    '<div class="code-panel">' + (picture || (storeSession.showOriginal && hasOriginal) ? codeHtml
-      : (record.orderNumber ? '<p class="code-caption">No code saved. Give the cashier this order number.</p><p class="big-text">' + escapeHtml(record.orderNumber) + "</p>" : '<p class="big-text" style="font-family:var(--font-text)">No code saved. Give the cashier the item and receipt.</p>')) + "</div>" +
+    '<span class="ui-pill ' + deadlineChipClass + '">' + escapeHtml(record.storeName || "Store not set") + (record.deadlineDate ? ' · <span class="mono">' + escapeHtml(deadlineInWords(record.deadlineDate).toLowerCase()) + "</span>" : "") + "</span></div>" +
+    '<div class="ui-card code-panel">' + (picture || (storeSession.showOriginal && hasOriginal) ? codeHtml
+      : (record.orderNumber ? '<p class="code-caption ui-label">No code saved. Give the cashier this order number.</p><p class="big-text">' + escapeHtml(record.orderNumber) + "</p>" : '<p class="big-text words">No code saved. Give the cashier the item and receipt.</p>')) + "</div>" +
     (record.orderNumber && picture ? '<p class="store-order">' + escapeHtml(record.orderNumber) + "</p>" : "") +
-    ((record.bringItems || []).length ? '<ul class="bring">' + record.bringItems.map(item => "<li>Bring: " + escapeHtml(item.charAt(0).toLowerCase() + item.slice(1)) + "</li>").join("") + "</ul>" : "") +
-    (record.notes ? '<div class="note"><b>Note.</b> ' + escapeHtml(record.notes) + "</div>" : "") +
-    '<div class="store-buttons"><button type="button" id="store-skip-button">Skip</button><button type="button" class="primary" id="store-done-button">' + ICONS.check.replace("<svg", '<svg width="20" height="20"') + "Returned</button></div>" +
-    (hasOriginal && picture ? '<button type="button" class="text-button" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Code won't scan? Show the original screenshot") + "</button>" : "");
+    ((record.bringItems || []).length ? '<ul class="bring">' + record.bringItems.map(item => '<li class="ui-pill ui-pill--neutral">Bring: ' + escapeHtml(item.charAt(0).toLowerCase() + item.slice(1)) + "</li>").join("") + "</ul>" : "") +
+    (record.notes ? '<div class="ui-card"><b>Note.</b> ' + escapeHtml(record.notes) + "</div>" : "") +
+    '<div class="store-buttons"><button type="button" class="ui-button ui-button--quiet" id="store-skip-button">Skip</button><button type="button" class="ui-button ui-button--primary" id="store-done-button">' + ICONS.check + "Returned</button></div>" +
+    (hasOriginal && picture ? '<button type="button" class="ui-button ui-button--quiet link" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Code won't scan? Show the original screenshot") + "</button>" : "");
   elementById("store-exit-button").addEventListener("click", () => { storeSession.position = storeSession.queueIds.length; renderStoreSummary(); });
   elementById("store-skip-button").addEventListener("click", () => { storeSession.skippedIds.push(record.id); storeSession.position += 1; storeSession.showOriginal = false; renderStoreCard(); });
   elementById("store-done-button").addEventListener("click", async () => {
@@ -1271,11 +1274,11 @@ function renderStoreSummary() {
   const notDone = storeSession.queueIds.filter(recordId => !storeSession.returnedIds.includes(recordId));
   const namesOf = ids => ids.map(recordId => (applicationState.returnRecords.find(record => record.id === recordId) || {}).itemName).filter(Boolean);
   content.innerHTML = breadcrumbHtml("<span>At the store</span><span aria-hidden=\"true\">›</span><b>Summary</b>", "store-summary-back-button") +
-    '<div class="card' + (storeSession.returnedIds.length ? " done" : "") + '"><div class="hero"><span class="hero-number">' + storeSession.returnedIds.length + '</span><span class="hero-unit">returned</span></div>' +
-    (storeSession.returnedIds.length ? '<p style="margin-top:8px">' + namesOf(storeSession.returnedIds).map(escapeHtml).join(", ") + ". Both phones now show these as waiting for a refund.</p>" : "") + "</div>" +
-    (notDone.length ? '<div class="warning">Still to return: ' + namesOf(notDone).map(escapeHtml).join(", ") + ".</div>" : "") +
+    '<div class="ui-card"><div class="hero"><span class="ui-hero">' + storeSession.returnedIds.length + '</span><span class="ui-hero__unit">returned</span></div>' +
+    (storeSession.returnedIds.length ? '<p>' + namesOf(storeSession.returnedIds).map(escapeHtml).join(", ") + ". Both phones now show these as waiting for a refund.</p>" : "") + "</div>" +
+    (notDone.length ? '<div class="ui-anomaly ui-anomaly--caution"><p class="ui-anomaly__text">Still to return: ' + namesOf(notDone).map(escapeHtml).join(", ") + ".</p></div>" : "") +
     '<p class="soft">Got a paper receipt? Open the item from the list and add a photo of it.</p>' +
-    '<div class="store-buttons" style="grid-template-columns:minmax(0,1fr)"><button type="button" class="primary" id="store-finish-button">Done</button></div>';
+    '<div class="store-buttons single"><button type="button" class="ui-button ui-button--primary" id="store-finish-button">Done</button></div>';
   elementById("store-summary-back-button").addEventListener("click", () => closeSheets());
   elementById("store-finish-button").addEventListener("click", () => closeSheets());
   storeSession.placeName = null;
@@ -1297,7 +1300,7 @@ function openSettings() {
     ["This phone", applicationState.personName || "No name yet"],
     ["Connected", connection ? "Yes, to the Family Returns Sheet" : (applicationState.isShowingExamples ? "No, showing examples" : "No")],
     ["Last update", applicationState.lastSyncedAt ? new Date(applicationState.lastSyncedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Not yet"]
-  ].map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("");
+  ].map(([label, value]) => '<dt class="ui-label">' + escapeHtml(label) + "</dt><dd>" + escapeHtml(value) + "</dd>").join("");
   elementById("setup-steps").innerHTML = HELP_STEPS.map(step => "<li><div><h3>" + escapeHtml(step.title) + "</h3>" + step.text.map(line => "<p>" + escapeHtml(line) + "</p>").join("") + "</div></li>").join("");
   renderAlertsToggle();
   openSheetWithBackButton("setup-sheet");
@@ -1451,10 +1454,9 @@ async function renderAlertsToggle() {
   const toggle = elementById("alerts-toggle");
   const isOn = Boolean(await currentPushSubscription().catch(() => null)) && Notification.permission === "granted";
   const person = applicationState.personName || "you";
-  toggle.classList.toggle("on", isOn);
   toggle.setAttribute("aria-pressed", String(isOn));
+  elementById("alerts-toggle-state").setAttribute("aria-checked", String(isOn));
   toggle.disabled = !phoneCanShowAlerts() || applicationState.isShowingExamples;
-  elementById("alerts-toggle-state").textContent = isOn ? "On" : "Off";
   elementById("alerts-toggle-hint").textContent = !phoneCanShowAlerts()
     ? "This browser can't show alerts. Install Returns from Chrome."
     : isOn
@@ -1476,7 +1478,7 @@ elementById("alerts-toggle").addEventListener("click", async () => {
   const toggle = elementById("alerts-toggle");
   toggle.disabled = true;
   try {
-    if (toggle.classList.contains("on")) await turnOffAlerts(); else await turnOnAlerts();
+    if (toggle.getAttribute("aria-pressed") === "true") await turnOffAlerts(); else await turnOnAlerts();
   } catch (error) {
     showToast("Couldn't change alerts: " + (error.message || error));
   }
