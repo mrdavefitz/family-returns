@@ -15,8 +15,8 @@ These rules are binding for every screen in this app. The full standard with pic
 ## Colour — 60 · 30 · 10
 
 - **C1 [checked].** No colour literals (hex, `rgb()`, `hsl()`, `oklch()`, named colours in style values). Use `var(--token)`.
-- **C2.** 60% is `--ground`, 30% is `--surface` and `--surface-sunk`, and 10% is `--accent` (magenta).
-- **C3.** Magenta means **your turn** and nothing else. It's used for: the Needs you count, the first Needs you item and its primary button, New tags, and the badge on the Home rail icon.
+- **C2.** 60% is `--ground`, 30% is `--surface` and `--surface-sunk`, and 10% is `--accent` (teal).
+- **C3.** Teal means **your turn** and nothing else. It's used for: the Needs you count, the first Needs you item and its primary button, New tags, and the badge on the Home rail icon.
 - **C4.** `--caution-*` and `--fault-*` appear only when something is wrong. The whole affected card or line takes the tint. Healthy is a small `--healthy` dot with muted text.
 - **C5.** `--data-*` colours appear only inside multi-series charts and their legends. They're never used for cards, tiles, icons or text.
 - **C6.** No more than three colour families on screen: neutrals, the accent, and one status.
@@ -26,7 +26,7 @@ These rules are binding for every screen in this app. The full standard with pic
 
 - **D1 [checked].** `box-shadow` must be a `--shadow-*` token or `none`.
 - **D2.** Cards are separated by fill and `--shadow-raised`. They never have outlines or borders. Hairline row dividers use `--divider`.
-- **D3.** At most one lit primary button (`.ui-button--primary`) per screen. The magenta `.ui-button--accent` appears only inside Needs you.
+- **D3.** At most one lit primary button (`.ui-button--primary`) per screen. The teal `.ui-button--accent` appears only inside Needs you.
 
 ## Type
 

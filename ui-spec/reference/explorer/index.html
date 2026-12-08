@@ -10,7 +10,7 @@
 /* VOICE work: an interactive spec viewer, almost no prose
    IDEA a switchboard: one tab per upload, each a live before/after rig, ending at the working dashboard
    PICTURE the live demo for the chosen upload, big, with its source frame beside it
-   COLOUR the standard's own tokens: tinted neutral ground, white surfaces, magenta only for "your turn"
+   COLOUR the standard's own tokens: tinted neutral ground, white surfaces, teal only for "your turn"
    TYPE Inter Tight + Inter + JetBrains Mono, from the standard
    LAYOUT sticky tab strip, then source (narrow) beside the live demo (wide); stacked on phones */
 
@@ -435,7 +435,7 @@ const renderers = {
       rows.map((row, index) => '<div class="ui-table__name"><b>' + row[0] + "</b><span>" + row[1] + '</span></div><div data-row="' + index + '" style="cursor:pointer">' + ticks(row[2]) + '</div><div class="ui-table__end"><span class="ui-pill ui-pill--' + row[3] + '">' + row[4] + "</span></div>").join("") + "</div></section>";
     panel.innerHTML = frame("04", "Fieldnote", "04-source-fieldnote.jpg", "1592.mp4",
       segmented("v", [["before", "Before"], ["after", "After"]], version),
-      chips(["Hero number", "NOW marker", "Anomaly sentence", "Needs you queue", "Tick strips", "Quiet healthy"], ["Lime accent → magenta"]),
+      chips(["Hero number", "NOW marker", "Anomaly sentence", "Needs you queue", "Tick strips", "Quiet healthy"], ["Lime accent → teal"]),
       '<div id="rig">' + (version === "before" ? before : after) + "</div>");
     bindSegmented("v", value => { memory.fieldnote = value; renderers.fieldnote(); });
     if (version === "before") { return; }
@@ -470,10 +470,10 @@ const renderers = {
   buttons() {
     const fill = memory.buttonFill || "ink";
     const disabled = memory.buttonDisabled || false;
-    const fills = { ink: ["var(--ink)", "var(--surface)", "#18161a8c"], accent: ["var(--accent-strong)", "var(--on-accent-strong)", "#c2367f99"] };
+    const fills = { ink: ["var(--ink)", "var(--surface)", "#18161a8c"], accent: ["var(--accent-strong)", "var(--on-accent-strong)", "#007f7399"] };
     const chosen = fills[fill];
     panel.innerHTML = frame("06", "Lit button", "06-source-lit-button.jpg", "1603.mp4",
-      segmented("f", [["ink", "Ink"], ["accent", "Magenta"]], fill) + segmented("d", [["ready", "Ready"], ["disabled", "Disabled"]], disabled ? "disabled" : "ready"),
+      segmented("f", [["ink", "Ink"], ["accent", "Teal"]], fill) + segmented("d", [["ready", "Ready"], ["disabled", "Disabled"]], disabled ? "disabled" : "ready"),
       chips(["4 light layers", "Light flips on press", "Flat fill", "Primary only", "Disabled = no light"], ["Gradient fill"]),
       '<section class="ui-card" style="--b-fill:' + chosen[0] + ";--b-on:" + chosen[1] + ";--b-glow:" + chosen[2] + '"><div class="btn-cols">' +
       '<div class="btn-col"><span class="ui-label">Flat</span><button class="ui-button btn-big b-flat"' + (disabled ? " disabled" : "") + '>Close garage</button></div>' +
@@ -510,7 +510,7 @@ const renderers = {
     const meter = key => '<div class="meter-row"><span class="ui-label">' + (key === "before" ? "v2" : "v3") + '</span><div class="meter">' + measured[key].map(part => '<i style="flex:' + part[1] + ";background:" + part[2] + '" title="' + part[0] + '">' + part[1] + "%</i>").join("") + "</div></div>";
     panel.innerHTML = frame("08", "60 · 30 · 10", "08-source-color-60-30-10.jpg", "1698.mp4 · Designmotionhq",
       segmented("v", [["before", "v2 Before"], ["after", "v3 After"]], version) + segmented("b", [["off", "Sharp"], ["on", "Blur test"]], blur ? "on" : "off"),
-      chips(["60 ground", "30 surface", "10 magenta = your turn", "Three colours max", "Tinted grays"], ["Per-system card tints"]),
+      chips(["60 ground", "30 surface", "10 teal = your turn", "Three colours max", "Tinted grays"], ["Per-system card tints"]),
       '<div class="ui-stack" style="gap:16px"><div class="ui-card">' + meter("before") + meter("after") + '</div><div id="rig" class="' + (blur ? "ex-blur" : "") + '">' +
       (version === "before" ? '<img class="ex-v2img" src="images/08-v2-home.jpg" alt="v2 Home screen">' : '<div class="ex-scale"><div class="ex-screen" id="homeScreen"></div></div>') + "</div></div>");
     bindSegmented("v", value => { memory.colour = value; renderers.colour(); });

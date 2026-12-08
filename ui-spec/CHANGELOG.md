@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.0 — 2026-12-08
+- Accent changes from magenta to teal. Teal still means "your turn" and nothing else.
+- Due soon (caution) changes from orange to amber.
+- Late (fault) changes from coral to true red.
+- The healthy dot changes to leaf green, so it can't be mistaken for the teal accent.
+- Neutrals (ground, sunk surface, dividers) lean slightly toward teal. Ink stays warm.
+- RULES.md C2, C3 and D3, the standard, the explorer and the check skill now say teal.
+
 ## 3.0.1 — 2026-12-08
 - Fix: `sync --verify` no longer reports every vendored file as edited on Windows, where git checks text out with CRLF. Line endings are ignored when fingerprinting.
 - Sync adds `ui-spec/** -text` to the app's `.gitattributes`, so the vendored copy stays byte-for-byte as released on every OS. The spec repo itself is stored with LF.

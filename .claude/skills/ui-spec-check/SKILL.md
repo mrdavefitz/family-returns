@@ -9,7 +9,7 @@ description: Check this app's interface against the UI spec, covering both the a
 
 2. **Judgment rules.** Render every screen you touched at desktop (1280×800) and phone (390×844), in day and night, and look at each one. If a browser or Playwright is available, screenshot it. Go through `ui-spec/spec/RULES.md` and confirm:
    - **L2:** the desktop screen fits without scrolling, including when an anomaly line shows.
-   - **C2–C6:** blur the screenshot. You should see neutral ground, neutral surfaces, and magenta only where it's the user's turn. At most three colour families.
+   - **C2–C6:** blur the screenshot. You should see neutral ground, neutral surfaces, and teal only where it's the user's turn. At most three colour families.
    - **D3:** at most one lit primary button on the screen, plus the accent button inside Needs you.
    - **T3:** one hero number. Mono for ids, times and units.
    - **M3:** nothing moves on load, refresh or live updates.

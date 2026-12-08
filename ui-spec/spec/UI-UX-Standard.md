@@ -88,7 +88,7 @@ Every example image was rendered from working code (the reference pages, the sho
 - Numbers that count up on every load. That's decorative motion, and the numbers are wrong while they animate.
 - The splash intro. You'd wait for it every time you open the dashboard.
 
-**Example: the rail.** Neutral, with a lighter square for the active screen and a magenta count of waiting items on Home:
+**Example: the rail.** Neutral, with a lighter square for the active screen and a teal count of waiting items on Home:
 
 ![Example: the rail in this standard](images/02-example-rail.png)
 
@@ -153,7 +153,7 @@ Every example image was rendered from working code (the reference pages, the sho
 - **Mono type** for ids, times and units; a **breadcrumb** and a **mono context line** under the title; a **segmented range control** (Today / 7 days / 30 days).
 - **Colour discipline.** Fieldnote is almost entirely neutral, with one accent for "waiting on you". The 60-30-10 video (Upload 8) gave this a rule.
 
-**What I changed:** Fieldnote's accent is lime. Yours is **magenta**, which you chose on 3 December.
+**What I changed:** Fieldnote's accent is lime. Yours was **magenta**, chosen on 3 December; on 8 December you changed it to **teal**, with amber for due soon and true red for late.
 
 **Example: hero, chart and Needs you**
 
@@ -214,7 +214,7 @@ The one exception is the 44 px minimum tap target, which isn't on the scale and 
 
 **What I changed:**
 - **Flat fill instead of a gradient.** The four layers do the work on their own, and gradients are on your never list.
-- **Only primary buttons get the light.** There's one ink primary per screen, and the magenta accent button appears only inside Needs you. Secondary buttons, chips and pills stay flat, so the lit button is always the obvious thing to press.
+- **Only primary buttons get the light.** There's one ink primary per screen, and the teal accent button appears only inside Needs you. Secondary buttons, chips and pills stay flat, so the lit button is always the obvious thing to press.
 - **Disabled buttons lose the light entirely,** so "can't press" reads at a glance.
 
 **Example: every button state**
@@ -241,7 +241,7 @@ The one exception is the 44 px minimum tap target, which isn't on the scale and 
 
 **What it is.** CSS scroll-driven animation: `animation-timeline` ties an animation to scroll position in CSS, with no JavaScript scroll listener. It now works by default in every major browser: Chrome 115, Safari 26 and Firefox 159.
 
-**What I kept:** a **collapsing phone header.** The large 40 px title shrinks and fades over the first 64 px of scroll. Between 64 and 112 px, an opaque compact bar slides down, holding the screen title, the hero value and the magenta Needs you pill.
+**What I kept:** a **collapsing phone header.** The large 40 px title shrinks and fades over the first 64 px of scroll. Between 64 and 112 px, an opaque compact bar slides down, holding the screen title, the hero value and the teal Needs you pill.
 
 **The rule it bends, and why that's acceptable:** your standard bans motion. This motion follows your thumb one-to-one and never plays on its own, so it's input, not decoration. It's phone only, because desktop screens never scroll. With reduced motion turned on, the title doesn't shrink and the bar appears at one point.
 
@@ -285,10 +285,10 @@ The video ends with an advert for the same plugin as Upload 5, now at $79.
 | v3 (after) | 86% | 7% | 7% | 2: blue (camera snapshots, which are content) and magenta |
 
 **What I kept, and how it changes the system:**
-- **60%** is `--ground`: a neutral tinted 3% toward magenta (`#f3f1f2` by day, `#121013` at night), never slate.
+- **60%** is `--ground`: a neutral leaning slightly toward teal (`#eef2f1` by day, `#0c0f0f` at night), never slate.
 - **30%** is `--surface`, `--surface-sunk` and the rail. They're neutral, and depth comes from light, not colour.
-- **10%** is magenta, used only for "your turn": the Needs you count, the waiting item, its primary action, camera New tags and the badge on the Home icon.
-- **Status colours** (caution orange, fault coral) appear only when something is wrong, so a healthy screen is neutral plus magenta.
+- **10%** is teal, used only for "your turn": the Needs you count, the waiting item, its primary action, camera New tags and the badge on the Home icon.
+- **Status colours** (caution amber, fault red) appear only when something is wrong, so a healthy screen is neutral plus teal.
 - **System colours are now a data palette.** They live only inside charts and legends, never as card or tile fills.
 - **Three colour families at most on screen:** neutrals, the accent, and one status at a time.
 
@@ -315,7 +315,7 @@ When two sources disagreed, the higher one won:
    - No gradients, outlines or visual noise.
    - No decorative motion.
    - Not bland.
-   - Magenta for Needs you.
+   - Teal for Needs you.
    - Before-and-after renders before changes.
 2. **The colour law (Upload 8).** It's the newest, and it corrects the biggest problem in v2.
 3. **Fieldnote's layout patterns (Upload 4):** hero, NOW chart, anomaly sentence, Needs you, tick strips and quiet status.
@@ -330,7 +330,7 @@ When two sources disagreed, the higher one won:
 | Conflict | Settled as |
 |---|---|
 | v2's per-system tints vs. "count your accent, three max" | Tints removed from cards and tiles. System colours survive only as the chart data palette. |
-| "Ten is for one action" vs. magenta meaning Needs you | Magenta means **your turn**. It marks the Needs you count and the waiting item, and it fills that item's primary button. Every other primary button is ink, so the accent always points at the one thing waiting on you. |
+| "Ten is for one action" vs. teal meaning Needs you | Teal means **your turn**. It marks the Needs you count and the waiting item, and it fills that item's primary button. Every other primary button is ink, so the accent always points at the one thing waiting on you. |
 | The lit button's gradient vs. no gradients | Flat fill with the four light layers. |
 | Lit buttons everywhere vs. one obvious action | The light goes on primary and accent buttons only: one per screen, plus the Needs you action. |
 | No motion vs. the scroll header | Allowed on the phone only, because it's tied to your input. It switches to a step with reduced motion. |
@@ -346,14 +346,14 @@ When two sources disagreed, the higher one won:
 |---|---|---|
 | Card fills | System tints (amber, teal, lavender, blue, aqua) | Neutral surface; caution or fault tint only when something is wrong |
 | Device tiles | On = system tint | On = raised with solid ink icon; off = sunk; caution when "on" is the problem |
-| Icon tiles | System tint, solid in system colour | Neutral; solid ink when active; magenta for your turn; caution and fault for problems |
+| Icon tiles | System tint, solid in system colour | Neutral; solid ink when active; teal for your turn; caution and fault for problems |
 | Units next to numbers | System "deep" colour | Muted ink |
 | Sparklines | System colour | Ink at 55% with low and high points dotted |
 | Charts | Data palette | Single series in ink; multi-series in the data palette, inside the chart only |
-| Rail active item | System mid colour | Neutral lighter square; magenta badge counts waiting items |
-| Neutrals | Warm grey | Tinted 3% toward magenta, the accent |
-| Magenta | Needs you only | "Your turn": Needs you, its primary action, New tags, the Home badge |
-| Primary button | Ink, lit | Ink, lit (unchanged); a magenta lit button appears only inside Needs you |
+| Rail active item | System mid colour | Neutral lighter square; teal badge counts waiting items |
+| Neutrals | Warm grey | Leaning slightly toward teal, the accent |
+| Teal | Needs you only | "Your turn": Needs you, its primary action, New tags, the Home badge |
+| Primary button | Ink, lit | Ink, lit (unchanged); a teal lit button appears only inside Needs you |
 | Spacing, type, motion, depth, phone header | As in v2.2 | Unchanged, now written as tokens in one stylesheet |
 | Format | Design-system previews and a prompt | `standard.css` that apps load, reference pages, this spec and the prompt |
 
@@ -393,7 +393,7 @@ When two sources disagreed, the higher one won:
 
 ## 3.1 Principles
 
-1. **Your turn is magenta.** If nothing is waiting on you, there's almost no colour on the screen. If something is, you see it first.
+1. **Your turn is teal.** If nothing is waiting on you, there's almost no colour on the screen. If something is, you see it first.
 2. **Calm by default, loud by exception.** Neutral when healthy. Caution and fault colours appear only when something is wrong, and they colour the whole affected card or line.
 3. **One number first.** Every screen leads with one large number that answers its main question.
 4. **Say the problem.** An anomaly is a sentence with its cause and numbers, plus one action. Never a bare red tile.
@@ -411,35 +411,35 @@ All colours are CSS custom properties in `standard.css`. Light is the default; `
 
 | Token | Light | Night | Use |
 |---|---|---|---|
-| `--ground` | `#f3f1f2` | `#121013` | Page background (the 60%) |
-| `--surface` | `#ffffff` | `#1c191d` | Cards, raised controls, on-state tiles (the 30%) |
-| `--surface-sunk` | `#ebe8ea` | `#161317` | Tracks, segmented controls, inputs, off-state tiles, secondary buttons |
+| `--ground` | `#eef2f1` | `#0c0f0f` | Page background (the 60%) |
+| `--surface` | `#ffffff` | `#141818` | Cards, raised controls, on-state tiles (the 30%) |
+| `--surface-sunk` | `#e3e8e8` | `#0f1212` | Tracks, segmented controls, inputs, off-state tiles, secondary buttons |
 | `--ink` | `#18161a` | `#efecef` | Text, icons, primary button fill, single-series chart marks |
 | `--ink-muted` | `#625d64` | `#a59fa6` | Labels, timestamps, units, secondary text |
 | `--ink-faint` | `#a8a3a9` | `#4a454b` | Decoration only (empty ticks, axis lines). Never text. |
-| `--divider` | `#e5e1e4` | `#2c282d` | Hairlines between rows. Never a card outline. |
+| `--divider` | `#dde3e2` | `#222827` | Hairlines between rows. Never a card outline. |
 | `--rail` | `#18161a` | `#0b0a0c` | Navigation rail |
 | `--on-rail` | `#9b969d` | `#8d878e` | Inactive rail icons |
 | `--rail-active` | `#343036` | `#2a262b` | Active rail item background (icon `--on-rail-active`, white) |
 
-### Accent (10%): magenta means "your turn"
+### Accent (10%): teal means "your turn"
 
 | Token | Light | Night | Use |
 |---|---|---|---|
-| `--accent` | `#e0569f` | `#ec74b4` | Counts, badges, New tags, "Waiting on you" pill, accent icon tile. Text on it: `--on-accent` (`#18161a`). |
-| `--accent-strong` | `#c2367f` | `#ec74b4` | Fill of the lit accent button inside Needs you. Text on it: `--on-accent-strong` (white by day, `#18161a` at night). |
-| `--accent-tint` | `#fbe4f0` | `#331626` | Fill of the first (waiting) Needs you item |
-| `--accent-deep` | `#8c1d57` | `#f6a9d1` | Entity id and age written on the tint |
+| `--accent` | `#00a697` | `#4ac8ba` | Counts, badges, New tags, "Waiting on you" pill, accent icon tile. Text on it: `--on-accent` (`#18161a`). |
+| `--accent-strong` | `#007f73` | `#4ac8ba` | Fill of the lit accent button inside Needs you. Text on it: `--on-accent-strong` (white by day, `#18161a` at night). |
+| `--accent-tint` | `#dcf7f2` | `#072a26` | Fill of the first (waiting) Needs you item |
+| `--accent-deep` | `#00574e` | `#a1dfd6` | Entity id and age written on the tint |
 
-**Magenta is used only for:** the Needs you count, the first queue item and its primary button, camera New tags, the badge on the Home rail icon, the "Waiting on you" pill and the Needs you icon tile.
+**Teal is used only for:** the Needs you count, the first queue item and its primary button, camera New tags, the badge on the Home rail icon, the "Waiting on you" pill and the Needs you icon tile.
 
 ### Status: only when something is wrong
 
 | Token | Light | Night | Use |
 |---|---|---|---|
-| `--caution-tint` / `--caution` / `--caution-deep` | `#fdebd9` / `#f0a15b` / `#8a4a0c` | `#33220f` / `#f0a15b` / `#f7be86` | Thresholds crossed, slow states, "open too long". Tint = card or line fill; mid = ticks, icon tiles; deep = text on tint. |
-| `--fault-tint` / `--fault` / `--fault-deep` | `#fbe1dc` / `#e8735f` / `#922d1b` | `#341712` / `#ec806d` / `#f5a191` | Failures, drops, no data when data is expected |
-| `--healthy` | `#3fa58a` | `#5fc5ae` | The small healthy dot only. Healthy is never a filled pill. |
+| `--caution-tint` / `--caution` / `--caution-deep` | `#feecd1` / `#efb146` / `#734d00` | `#2f210c` / `#ebb353` / `#eec78a` | Thresholds crossed, slow states, "open too long". Tint = card or line fill; mid = ticks, icon tiles; deep = text on tint. |
+| `--fault-tint` / `--fault` / `--fault-deep` | `#ffd7d0` / `#e8282a` / `#8c0007` | `#431613` / `#ff655a` / `#ffb1a6` | Failures, drops, no data when data is expected |
+| `--healthy` | `#48a260` | `#6fc884` | The small healthy dot only. Healthy is never a filled pill. |
 
 ### Data palette: inside charts only
 
@@ -458,7 +458,7 @@ Rules:
 
 ### Colour law
 
-- **No more than three colour families visible at once:** neutrals, magenta, and one status.
+- **No more than three colour families visible at once:** neutrals, teal, and one status.
 - Never use colour as the only signal. Every colour has a word or icon beside it.
 - Text on any mid colour (`--accent`, `--caution`, `--fault`) is `#18161a`, never white. The exception is `--accent-strong` by day, which takes white.
 - **Contrast** (all checked, all pass 4.5:1):
@@ -518,7 +518,7 @@ Rules:
 | `--shadow-raised` | `inset 0 1px 0 #ffffffcc, 0 1px 2px #18161a14, 0 6px 16px -8px #18161a29` | Every card, on-state tile, list row, selected segment |
 | `--shadow-sunk` | `inset 0 1px 2px #18161a1f` | Tracks, inputs, segmented controls, off tiles |
 | `--shadow-lit` | `inset 0 1px 0 #ffffff2e, inset 0 -2px 0 #00000059, 0 1px 2px #00000040, 0 8px 20px -8px #18161a8c` | The one primary button |
-| `--shadow-lit-accent` | `inset 0 1px 0 #ffffff40, inset 0 -2px 0 #00000040, 0 1px 2px #00000040, 0 8px 20px -8px #c2367f99` | The accent button inside Needs you |
+| `--shadow-lit-accent` | `inset 0 1px 0 #ffffff40, inset 0 -2px 0 #00000040, 0 1px 2px #00000040, 0 8px 20px -8px #007f7399` | The accent button inside Needs you |
 | `--shadow-pressed` | `inset 0 2px 4px #00000066` | Lit buttons while pressed (with `translate: 0 1px`) |
 | `--shadow-overlay` | `0 1px 2px #18161a1f, 0 16px 40px -12px #18161a59` | Sheets, popovers, toasts |
 
@@ -574,7 +574,7 @@ The rail stays; grids drop to two columns. A screen may scroll here only if it c
 - **Collapsing header.**
   - The large title (40 px) shrinks to 80% and fades over the first 64 px of scroll.
   - An opaque compact bar (ground fill, raised shadow) slides down between 64 and 112 px.
-  - The bar holds the screen title, the hero value as a small chip, and the magenta Needs you pill (or "All clear"). Inner screens show "← Home" instead.
+  - The bar holds the screen title, the hero value as a small chip, and the teal Needs you pill (or "All clear"). Inner screens show "← Home" instead.
   - It's built with CSS scroll-driven animation: `scroll-timeline` on the scroller, `animation-timeline` on the title and the bar, and `timeline-scope` on their shared parent.
   - A passive scroll listener is allowed only as a fallback, where `CSS.supports("animation-timeline: scroll()")` is false.
 - Inputs are 16 px. Use `dvh`, never `vh`. Respect `env(safe-area-inset-*)`. No hover-only information. No tap highlight.
@@ -608,7 +608,7 @@ Class names are from `standard.css`. "States" lists every state a component must
 **Buttons · `.ui-button`**
 - Variants:
   - `--primary`: ink, lit. One per screen.
-  - `--accent`: magenta, lit. Only for the first Needs you item's main action.
+  - `--accent`: teal, lit. Only for the first Needs you item's main action.
   - `--secondary`: sunk.
   - `--quiet`: text only, for Dismiss and Undo.
 - Sizes: default 44 px tall; `--small` 36 px (desktop only, inside cards).
@@ -620,7 +620,7 @@ Class names are from `standard.css`. "States" lists every state a component must
 
 **Pills and counts · `.ui-pill`, `.ui-count`**
 - Pills: `--healthy` (dot plus muted text, no fill), `--neutral`, `--caution`, `--fault`, and `--accent` ("Waiting on you").
-- `.ui-count` is the magenta number badge.
+- `.ui-count` is the teal number badge.
 
 **Needs you · `.ui-queue`**
 - Newest or most urgent first.
@@ -665,7 +665,7 @@ Class names are from `standard.css`. "States" lists every state a component must
 - Tapping toggles. A toggle that can't be undone safely (garage, locks) opens a confirming sheet instead.
 
 **Camera snapshot · `.ui-camera`**
-- A real snapshot with the name at top left, a magenta "New" pill when an event is unseen, and the last event time at bottom left in mono on a dark chip.
+- A real snapshot with the name at top left, a teal "New" pill when an event is unseen, and the last event time at bottom left in mono on a dark chip.
 
 **Forms · `.ui-field`, `.ui-input`, `.ui-select`, `.ui-switch`, `.ui-check`**
 - The label sits above (12 px). Inputs are 44 px tall, sunk, 16 px text, with no border.
@@ -694,7 +694,7 @@ Class names are from `standard.css`. "States" lists every state a component must
 | Healthy | Quiet: healthy dot and muted text, no fill |
 | Caution | Caution tint on the whole affected card or line, a caution icon tile, and a sentence with numbers |
 | Fault | Fault tint, a fault icon tile, a sentence with numbers and one action |
-| Waiting on you | Into Needs you (magenta), with the count on the Home rail icon |
+| Waiting on you | Into Needs you (teal), with the count on the Home rail icon |
 | Loading | The value's space is reserved (`.ui-loading`), with no shimmer and no spinner |
 | Stale | The value plus "as of 06:12" in caution-deep mono, shown once a value is older than twice its expected refresh |
 | Unavailable | The word "Unavailable" in muted text in place of the value; tiles fade to 60% and add "since 02:14" |
@@ -761,7 +761,7 @@ Class names are from `standard.css`. "States" lists every state a component must
 
 - [ ] Desktop fits one screen with no scroll, including when an anomaly line appears. The phone has its own layout.
 - [ ] Home is the hub; there's a rail, a breadcrumb and a route back to Home; no top tabs.
-- [ ] The blur test shows three zones: neutral ground, neutral surfaces, and magenta only where it's your turn.
+- [ ] The blur test shows three zones: neutral ground, neutral surfaces, and teal only where it's your turn.
 - [ ] No more than three colour families on screen. No card or tile is filled with a system or data colour.
 - [ ] Caution and fault colours appear only on what's actually wrong, and the whole card or line takes the tint.
 - [ ] One hero number and at most one lit primary button per screen (plus the accent button inside Needs you).
@@ -786,9 +786,9 @@ PROCESS
 4. Run the QA checklist (spec §3.14) before calling it done, and list anything you couldn't meet.
 
 COLOUR (60 · 30 · 10)
-- 60% ground #f3f1f2 / night #121013. 30% surface #ffffff / #1c191d and sunk #ebe8ea / #161317. Ink #18161a / #efecef. Muted #625d64 / #a59fa6.
-- 10% accent is magenta and means "your turn" only: Needs you count, its first item (tint #fbe4f0 / #331626) and that item's lit accent button (#c2367f with white text / night #ec74b4 with dark text), camera New tags, the badge on the Home rail icon. Badge magenta #e0569f / #ec74b4 with #18161a text.
-- Status only when something is wrong: caution #fdebd9 / #f0a15b / #8a4a0c, fault #fbe1dc / #e8735f / #922d1b. The whole affected card or line takes the tint. Healthy is a small #3fa58a dot with muted text, never a filled pill.
+- 60% ground #eef2f1 / night #0c0f0f. 30% surface #ffffff / #141818 and sunk #e3e8e8 / #0f1212. Ink #18161a / #efecef. Muted #625d64 / #a59fa6.
+- 10% accent is teal and means "your turn" only: Needs you count, its first item (tint #dcf7f2 / #072a26) and that item's lit accent button (#007f73 with white text / night #4ac8ba with dark text), camera New tags, the badge on the Home rail icon. Badge teal #00a697 / #4ac8ba with #18161a text.
+- Status only when something is wrong: caution #feecd1 / #efb146 / #734d00, fault #ffd7d0 / #e8282a / #8c0007. The whole affected card or line takes the tint. Healthy is a small #48a260 dot with muted text, never a filled pill.
 - System colours (solar #f2c94c, battery #5fbfa9, load #9b87e0, grid #6f9be6, water #4fb3d1) are a data palette for multi-series charts only, never card, tile or icon fills.
 - Never more than three colour families on screen. Never colour alone. No gradients, glass, blur, outlines or borders.
 
