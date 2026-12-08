@@ -474,7 +474,7 @@ function renderHome() {
   hero.className = "ui-card" + (lateCount ? " ui-card--fault" : urgentCount ? " ui-card--caution" : "");
   elementById("home-headline").textContent = isLoading ? "–" : String(toReturn.length);
   elementById("home-hero-unit").textContent = "to return";
-  elementById("compact-count").textContent = isLoading ? "–" : toReturn.length + " to return";
+  elementById("compact-count").textContent = isLoading ? "–" : String(toReturn.length);
   elementById("home-context").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + (applicationState.personName ? " · " + applicationState.personName : "");
   const subline = elementById("home-subline");
   if (isLoading) subline.textContent = "Loading your returns";
@@ -550,8 +550,6 @@ function renderNeedsYou(isLoading) {
   const badge = elementById("needs-you-badge");
   badge.hidden = !items.length;
   badge.textContent = String(items.length);
-  elementById("compact-needs-button").hidden = !items.length;
-  elementById("compact-needs").textContent = "Needs you " + items.length;
   elementById("needs-you-button").setAttribute("aria-label", items.length ? "Needs you: " + plural(items.length, "item") : "Nothing needs you");
   if (!items.length) {
     container.innerHTML = '<h1>Needs you</h1><div class="ui-empty below">Nothing needs you</div>';
@@ -728,7 +726,7 @@ function refreshSheetHeader(sheet) {
 }
 wrapSheetsInPhoneShell();
 watchScrollForCompactBar(elementById("home-scroller"), elementById("home-compact"));
-elementById("compact-needs-button").addEventListener("click", () => openSheetWithBackButton("needs-sheet"));
+
 
 /* =========================================================================
    Connecting this phone and choosing who uses it
