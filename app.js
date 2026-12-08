@@ -505,6 +505,7 @@ function renderHome() {
     owners.forEach(owner => {
       const records = shownOnList.filter(record => ownerOf(record) === owner);
       const heading = !owner ? "Not sorted yet" : owner === applicationState.personName ? "Yours" : owner + "'s";
+      // ui-spec-pending: P-0002 (app colour). The person mark is neutral until the proposal is decided.
       html += '<h2 class="person-heading"><span class="ui-icon ui-icon--small mono">' + escapeHtml((owner || "?").slice(0, 1).toUpperCase()) + "</span>" + escapeHtml(heading) +
         ' <span class="ui-pill ui-pill--neutral mono">' + records.length + "</span></h2>" +
         (records.length ? placeGroupsHtml(records) : nothingToReturnHtml());

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P-0002 · An app colour: tinted hero and people marks</title>
+<!-- In an app this path points at the vendored spec; on submit it is rewritten for the spec repo. -->
+<link rel="stylesheet" href="../../ui-spec/dist/standard.css">
+<style>
+  /* Proposal page layout only. Everything inside the screens uses the spec's tokens and .ui-* classes. */
+  body { padding: var(--space-16) var(--space-32); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: center; margin-bottom: var(--space-16); }
+  .bar h1 { font: 500 28px/1.1 var(--font-display); letter-spacing: -0.02em; margin: 0 var(--space-16) 0 0; }
+  .stage { display: grid; gap: var(--space-16); }
+  .stage.is-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .label { font: 500 12px var(--font-sans); color: var(--ink-muted); margin-bottom: var(--space-8); }
+  .phone { max-width: 390px; display: flex; flex-direction: column; gap: var(--space-8); }
+  .hero { display: flex; align-items: baseline; gap: var(--space-8); flex-wrap: wrap; }
+  .hero .ui-hero { font-size: 64px; }
+  .hero .ui-hero__unit { font-size: 26px; margin-left: 0; }
+  .hero-card { gap: var(--space-16); }
+  .hero-card .ui-delta { align-self: flex-start; }
+  .person { display: flex; align-items: center; gap: var(--space-8); margin: var(--space-24) 0 var(--space-8); font: 600 15px/1.3 var(--font-display); }
+  .list { padding: 0; gap: 0; }
+  .row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: var(--space-16); align-items: center; min-height: 64px; padding: var(--space-8) var(--space-16); }
+  .row + .row { border-top: 1px solid var(--divider); }
+  .row.fault { background: var(--fault-tint); }
+  .row.fault .ui-meta { color: var(--fault-deep); }
+  .title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .text { min-width: 0; }
+  .end { text-align: right; white-space: nowrap; }
+  .ui-icon svg { width: 20px; height: 20px; }
+  .ui-card--fault .ui-hero__unit, .ui-card--fault .ui-delta__chip { color: var(--fault-deep); }
+  .press-note { font: 400 11px var(--font-mono); color: var(--ink-muted); }
+  /* ---- PROPOSED (would move into standard.css): one app colour per app. Built from the data palette,
+     so day and night follow on their own. Default is the load violet; an app may point --app at another
+     --data-* colour. ---- */
+  :root, [data-theme] {
+    --app: var(--data-load);
+    --app-tint: color-mix(in oklab, var(--app) 16%, var(--surface));
+    --app-deep: color-mix(in oklab, var(--app) 55%, var(--ink));
+  }
+  .ui-card--app { background: var(--app-tint); }
+  .ui-card--app .ui-hero__unit { color: var(--app-deep); }
+  .ui-card--app .ui-delta__chip { background: var(--surface); color: var(--app-deep); }
+  .ui-icon--app { background: var(--app); color: var(--on-accent); }
+  @media (max-width: 900px) { .stage.is-side { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <h1>P-0002 · An app colour</h1>
+    <div class="ui-segmented" id="view"><button aria-pressed="false" data-value="before">Before</button><button aria-pressed="true" data-value="after">After</button><button aria-pressed="false" data-value="side">Side by side</button></div>
+    <div class="ui-segmented" id="theme"><button aria-pressed="true" data-value="light">Day</button><button aria-pressed="false" data-value="dark">Night</button></div>
+    <div class="ui-segmented" id="state"><button aria-pressed="true" data-value="normal">Normal</button><button aria-pressed="false" data-value="empty">Empty</button><button aria-pressed="false" data-value="late">Something late</button><button aria-pressed="false" data-value="worst">Worst case</button></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <section id="before">
+      <div class="label">Before · v3 today: neutral hero, neutral people marks</div>
+      <div class="phone" data-screen="before"></div>
+    </section>
+    <section id="after">
+      <div class="label">After · the app colour on the calm hero and the people marks</div>
+      <div class="phone" data-screen="after"></div>
+    </section>
+  </div>
+
+<script>
+/* Page controls: view, theme and data state. */
+(function () {
+  "use strict";
+  var current = { view: "after", theme: "light", state: "normal" };
+  function apply() {
+    document.documentElement.setAttribute("data-theme", current.theme);
+    document.documentElement.setAttribute("data-state", current.state);
+    document.getElementById("before").hidden = current.view === "after";
+    document.getElementById("after").hidden = current.view === "before";
+    document.getElementById("stage").classList.toggle("is-side", current.view === "side");
+  }
+  ["view", "theme", "state"].forEach(function (key) {
+    var group = document.getElementById(key);
+    group.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-value]");
+      if (!button) { return; }
+      group.querySelectorAll("button").forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
+      current[key] = button.dataset.value;
+      apply();
+    });
+  });
+  apply();
+})();
+</script>
+<script>
+/* Return Center's Home: the hero and the people sections. Items are the family's real returns on Dec 8, 2026. */
+(function () {
+  "use strict";
+  var code = '<svg viewBox="0 0 24 24" class="ui-svg"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2m4 0v2m-6 4h6"/></svg>';
+  var check = '<svg viewBox="0 0 24 24" class="ui-svg"><path d="M5 12l5 5L20 7"/></svg>';
+  var states = {
+    normal: { count: 6, due: "Next due <span>Sun, Jan 3</span> · 26 days left", people: [
+      ["David", "Yours", [["KingCamp Double Self-Inflating Sleeping Pad", "Walmart", "Jan 3, 2027", "26 days"], ["Floor Cord Cover Self Adhesive Cord", "Amazon", "Feb 1, 2027", "55 days"], ["Flexzion impulse bag sealer", "Amazon", "Feb 1, 2027", "55 days"]]],
+      ["Kelsey", "Kelsey's", [["ZOWEETEK Portable Rechargeable Mini", "Amazon", "Feb 1, 2027", "55 days"]]]] },
+    empty: { count: 0, due: "Nothing due", people: [["David", "Yours", []], ["Kelsey", "Kelsey's", []]] },
+    late: { count: 10, due: "2 returns past the deadline", fault: true, people: [
+      ["David", "Yours", [["Flexzion impulse bag sealer", "Amazon", "Feb 1, 2027", "55 days"]]],
+      ["Kelsey", "Kelsey's", [["Fujifilm QuickSnap Flash 400", "Amazon", "Nov 17", "21 days late", true], ["BEDELITE Fleece Twin/Twin XL Comforter", "Amazon", "Nov 21", "17 days late", true]]]] },
+    worst: { count: 1284, due: "Not up to date · as of 06:12", people: [
+      ["Maximiliana-Josephine", "Maximiliana-Josephine's", [["An extremely long item name that runs well past the edge of the row", "A store with a very long name", "Feb 1, 2027", "55 days"]]],
+      ["", "Not sorted yet", [["Return from Amazon (check the email)", "Amazon", "—", "No deadline"]]]] }
+  };
+  function esc(text) { return String(text).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function render(screen, state) {
+    var data = states[state], after = screen === "after";
+    var heroClass = "ui-card hero-card" + (data.fault ? " ui-card--fault" : after ? " ui-card--app" : "");
+    var html = '<div class="ui-header__crumb">Returns</div>' +
+      '<section class="' + heroClass + '"><div class="hero"><span class="ui-hero">' + data.count.toLocaleString() + '</span><span class="ui-hero__unit">to return</span></div>' +
+      '<div class="ui-delta"><span class="ui-delta__chip">' + data.due + "</span></div></section>";
+    data.people.forEach(function (person) {
+      var mark = after && person[0] ? " ui-icon--app" : "";
+      html += '<div class="person"><span class="ui-icon ui-icon--small' + mark + '">' + esc((person[0] || "?").slice(0, 1)) + "</span>" + esc(person[1]) + ' <span class="ui-pill ui-pill--neutral">' + person[2].length + "</span></div>";
+      html += '<div class="ui-card list">' + (person[2].length ? person[2].map(function (item) {
+        return '<button class="row ui-list-row' + (item[4] ? " fault" : "") + '" type="button" style="all: unset; box-sizing: border-box; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: var(--space-16); align-items: center; min-height: 64px; padding: var(--space-8) var(--space-16); width: 100%; cursor: pointer"><span class="ui-icon">' + code + '</span><div class="text"><div class="title">' + esc(item[0]) + '</div><div class="ui-meta">' + esc(item[1]) + '</div></div><div class="end"><div class="ui-value">' + esc(item[2]) + '</div><div class="ui-meta">' + esc(item[3]) + "</div></div></button>";
+      }).join("") : '<div class="row"><span class="ui-icon">' + check + '</span><div class="text"><div class="title">Nothing to return</div><div class="ui-meta">Returned items stay here until the money is back</div></div><div class="end ui-value">0</div></div>') + "</div>";
+    });
+    return html + '<div class="press-note" data-press></div>';
+  }
+  function draw() {
+    var state = document.documentElement.getAttribute("data-state") || "normal";
+    document.querySelectorAll("[data-screen]").forEach(function (phone) {
+      phone.innerHTML = render(phone.dataset.screen, state);
+      phone.querySelectorAll("button.row").forEach(function (row) {
+        row.addEventListener("click", function () { phone.querySelector("[data-press]").textContent = "Opens " + row.querySelector(".title").textContent; });
+      });
+    });
+  }
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-state"] });
+  draw();
+})();
+</script>
+</body>
+</html>
