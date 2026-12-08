@@ -17,34 +17,44 @@
 </head>
 <body>
 
-<main class="band" id="home-view"><div class="wrap">
-  <div class="topbar">
-    <h1>Returns</h1>
-    <div class="topbar-actions">
-      <!-- Surprises: kept off the main list. Shown only when this phone's person has at least one. -->
-      <button class="ui-button ui-button--secondary icon-button" id="surprises-button" type="button" aria-label="Surprises" hidden><span id="surprises-icon" aria-hidden="true"></span><span class="ui-pill ui-pill--neutral topbar-count" id="surprises-badge"></span></button>
-      <button class="ui-button ui-button--secondary icon-button" id="needs-you-button" type="button" aria-label="Needs you"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20a2 2 0 0 0 4 0"/></svg><span class="ui-count" id="needs-you-badge" hidden></span></button>
-      <button class="ui-button ui-button--primary icon-button" id="add-return-button" type="button" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></button>
-      <button class="ui-button ui-button--secondary icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
-    </div>
+<!-- Home follows the spec's phone layout (ui-spec reference/home-phone.html): the big title shrinks away as you
+     scroll, and a compact bar with the count and Needs you slides down and stays at the top. -->
+<main class="ui-phone" id="home-view">
+  <div class="ui-phone__compact" id="home-compact">
+    <b>Returns</b><span class="ui-value compact-chip" id="compact-count">–</span>
+    <span class="ui-phone__compact-end"><button type="button" class="compact-tap" id="compact-needs-button" hidden><span class="ui-pill ui-pill--accent" id="compact-needs">Needs you</span></button></span>
   </div>
-  <!-- The hero: how many things are waiting to go back, and when the next one is due. -->
-  <div class="ui-card" id="home-hero">
-    <div class="hero"><span class="ui-hero" id="home-headline">–</span><span class="ui-hero__unit" id="home-hero-unit">to return</span></div>
-    <span class="ui-label hero-subline" id="home-subline">Loading your returns</span>
+  <div class="ui-phone__scroller" id="home-scroller">
+    <header class="ui-phone__header phone-header">
+      <div class="topbar-actions">
+        <!-- Surprises: kept off the main list. Shown only when this phone's person has at least one. -->
+        <button class="ui-button ui-button--secondary icon-button" id="surprises-button" type="button" aria-label="Surprises" hidden><span id="surprises-icon" aria-hidden="true"></span><span class="ui-pill ui-pill--neutral topbar-count" id="surprises-badge"></span></button>
+        <button class="ui-button ui-button--secondary icon-button" id="needs-you-button" type="button" aria-label="Needs you"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2ZM10 20a2 2 0 0 0 4 0"/></svg><span class="ui-count" id="needs-you-badge" hidden></span></button>
+        <button class="ui-button ui-button--primary icon-button" id="add-return-button" type="button" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg></button>
+        <button class="ui-button ui-button--secondary icon-button" id="open-setup-button" type="button" aria-label="Settings and help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M4.9 19.1 7 17m10-10 2.1-2.1"/></svg></button>
+      </div>
+      <div><div class="ui-meta ui-phone__context" id="home-context"></div><h1 class="ui-phone__title">Returns</h1></div>
+    </header>
+    <div class="ui-phone__body"><div class="wrap">
+      <!-- The hero: how many things are waiting to go back, and when the next one is due. -->
+      <section class="ui-card hero-card" id="home-hero">
+        <div class="hero"><span class="ui-hero" id="home-headline">–</span><span class="ui-hero__unit" id="home-hero-unit">to return</span></div>
+        <div class="ui-delta"><span class="ui-delta__chip hero-subline" id="home-subline">Loading your returns</span></div>
+      </section>
+      <div class="ui-card banner" id="install-banner" hidden>
+        <span>Put Returns on your home screen.</span>
+        <button type="button" class="ui-button ui-button--secondary ui-button--small" id="install-button">Install</button>
+        <button type="button" class="ui-button ui-button--quiet ui-button--small" id="install-not-now-button">Not now</button>
+      </div>
+      <div class="ui-card banner" id="example-banner" hidden>
+        <p id="example-banner-text">These are example returns. Nothing you do here is saved.</p>
+        <button type="button" class="ui-button ui-button--secondary ui-button--small" id="leave-examples-button">Leave examples</button>
+      </div>
+      <div id="return-list"></div>
+      <div class="sync-status ui-meta" id="sync-status" role="status"></div>
+    </div></div>
   </div>
-  <div class="ui-card banner" id="install-banner" hidden>
-    <span>Put Returns on your home screen.</span>
-    <button type="button" class="ui-button ui-button--secondary ui-button--small" id="install-button">Install</button>
-    <button type="button" class="ui-button ui-button--quiet ui-button--small" id="install-not-now-button">Not now</button>
-  </div>
-  <div class="ui-card banner" id="example-banner" hidden>
-    <p id="example-banner-text">These are example returns. Nothing you do here is saved.</p>
-    <button type="button" class="ui-button ui-button--secondary ui-button--small" id="leave-examples-button">Leave examples</button>
-  </div>
-  <div id="return-list"></div>
-  <div class="sync-status ui-meta" id="sync-status" role="status"></div>
-</div></main>
+</main>
 
 <!-- First run: connect this phone to the family's Google Sheet -->
 <section class="sheet" id="connect-sheet" hidden aria-label="Connect this phone"><div class="band"><div class="wrap">
