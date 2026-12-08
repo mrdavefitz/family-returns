@@ -1,0 +1,25 @@
+# ui-spec gate — managed by /ui-spec-sync, do not edit.
+# Fails any push or pull request that breaks a checked spec rule, or edits the vendored spec.
+name: ui-spec
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Vendored spec is untouched since the last sync
+        run: node ui-spec/tools/sync.mjs --verify
+
+      - name: Check the app against the spec
+        run: node ui-spec/tools/check.mjs

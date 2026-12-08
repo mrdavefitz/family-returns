@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · desktop · UI/UX Standard v3</title>
+<link rel="stylesheet" href="../dist/standard.css">
+<style>
+  /* Page-specific layout only. Everything visual comes from standard.css. */
+  .ui-app { width: 1280px; height: 800px; }
+  .top { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); flex: 1; min-height: 0; }
+  .bottom { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.75fr) minmax(0, 1fr); flex: 0 0 300px; }
+  .hero-layout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-32); align-items: end; }
+  .hero-chart { flex: 1; min-height: 64px; }
+  .hero-chart .ui-chart { min-height: 0; }
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-8); }
+  .tiles .ui-tile { min-height: 0; padding: var(--space-8) var(--space-16); }
+  .cameras { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); flex: 1; }
+</style>
+</head>
+<body>
+<div class="ui-app">
+  <nav class="ui-rail" id="rail" aria-label="Screens"></nav>
+  <main class="ui-main">
+    <header class="ui-header">
+      <div>
+        <div class="ui-header__crumb">Home</div>
+        <h1 class="ui-header__title">Home</h1>
+        <div class="ui-header__context">Mon 7 Dec · 08:24 · Alpine 54°F</div>
+      </div>
+      <div class="ui-header__actions">
+        <div class="ui-segmented" role="group" aria-label="House mode"><button aria-pressed="true">Home</button><button aria-pressed="false">Away</button><button aria-pressed="false">Night</button></div>
+      </div>
+    </header>
+
+    <div id="anomaly" hidden></div>
+
+    <div class="ui-grid top">
+      <section class="ui-card" id="energyCard">
+        <div class="ui-card__head" id="energyHead"></div>
+        <div class="hero-layout">
+          <div>
+            <div class="ui-hero" id="hero"></div>
+            <div class="ui-delta" style="margin-top: var(--space-16)" id="delta"></div>
+          </div>
+          <div>
+            <div class="ui-stat"><span class="ui-stat__label">Solar now</span><span id="sparkSolar"></span><span class="ui-stat__value">3.12 kW</span></div>
+            <div class="ui-stat"><span class="ui-stat__label">Home load</span><span id="sparkLoad"></span><span class="ui-stat__value">1.48 kW</span></div>
+            <div class="ui-stat"><span class="ui-stat__label">Grid</span><span id="sparkGrid"></span><span class="ui-stat__value">0.00 kW</span></div>
+          </div>
+        </div>
+        <div class="hero-chart"><div class="ui-chart" id="chart"></div></div>
+      </section>
+
+      <section class="ui-card">
+        <div class="ui-card__head"><span id="queueIcon"></span>Needs you <span class="ui-count" id="queueCount"></span><a class="ui-card__link" href="#">Open queue →</a></div>
+        <div class="ui-queue" id="queue"></div>
+        <div class="ui-queue__keys" style="margin-top: auto">↵ approve · Esc dismiss · average wait 9 min</div>
+      </section>
+    </div>
+
+    <div class="ui-grid bottom">
+      <section class="ui-card">
+        <div class="ui-card__head"><span id="devicesIcon"></span>Devices<span class="ui-card__aside" id="devicesOn"></span></div>
+        <div class="tiles" id="tiles"></div>
+      </section>
+      <section class="ui-card" id="climateCard">
+        <div class="ui-card__head"><span id="climateIcon"></span>Climate</div>
+        <div class="ui-arc"><div id="arc"></div><div class="ui-arc__value"><span class="ui-metric">68<span class="ui-metric__unit">°</span></span></div><div class="ui-arc__label" id="arcLabel">Set to 70°</div></div>
+        <div class="ui-row-inline" style="justify-content: center"><button class="ui-button ui-button--secondary ui-button--small" id="cooler" aria-label="Cooler">−</button><button class="ui-button ui-button--secondary ui-button--small" id="warmer" aria-label="Warmer">+</button></div>
+      </section>
+      <section class="ui-card">
+        <div class="ui-card__head"><span id="camerasIcon"></span>Cameras<span class="ui-card__aside">4 events today</span></div>
+        <div class="cameras" id="cameras"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="../dist/standard.js"></script>
+<script>
+(function () {
+  "use strict";
+  var ui = window.UIStandard;
+  var byId = function (id) { return document.getElementById(id); };
+
+  /* Page state can be set from the address: ?theme=dark&state=caution|fault */
+  var parameters = new URLSearchParams(location.search);
+  if (parameters.get("theme")) { document.documentElement.setAttribute("data-theme", parameters.get("theme")); }
+  var scenario = parameters.get("state") || "clear";
+  var night = document.documentElement.getAttribute("data-theme") === "dark";
+
+  var setpoint = 70;
+  var devices = [
+    { id: "kitchen", name: "Kitchen", icon: "light", on: true, onText: "100%", offText: "Off" },
+    { id: "porch", name: "Porch light", icon: "light", on: false, onText: "On", offText: "Off" },
+    { id: "garage", name: "Garage door", icon: "garage", on: true, onText: "Open 22 min", offText: "Closed", cautionWhenOn: true },
+    { id: "heat", name: "Heat", icon: "thermometer", on: true, onText: "Heating", offText: "Off" },
+    { id: "pump", name: "Pool pump", icon: "pool", on: false, onText: "Running", offText: "Off" },
+    { id: "lock", name: "Front door", icon: "lock", on: true, onText: "Locked", offText: "Unlocked" }
+  ];
+  var queue = [
+    { id: "garage", entity: "garage_door_01", age: "22 min", title: "Garage door is open", reason: "Opened 08:02 by Kelsey's car · nobody in the garage", primary: "Close", secondary: "Leave open" },
+    { id: "cast", entity: "media_player.kitchen", age: "6 min", title: "A phone cast to the kitchen speaker", reason: "Not from YouTube Music", primary: "Take over", secondary: "Allow" }
+  ];
+
+  function renderRail() {
+    var items = [["home", "Home"], ["bolt", "Energy"], ["camera", "Cameras"], ["shield", "Security"], ["thermometer", "Climate"], ["pool", "Pool"], ["pulse", "System health"]];
+    byId("rail").innerHTML = items.map(function (item, index) {
+      var badge = index === 0 && queue.length ? '<span class="ui-rail__badge">' + queue.length + "</span>" : "";
+      return '<button class="ui-rail__item" aria-label="' + item[1] + '"' + (index === 0 ? ' aria-current="page"' : "") + ">" + ui.icon(item[0]) + badge + "</button>";
+    }).join("") + '<div class="ui-rail__spacer"></div><button class="ui-rail__item" aria-label="Settings">' + ui.icon("gear") + "</button>";
+  }
+
+  function renderEnergy() {
+    var caution = scenario === "caution";
+    byId("energyCard").className = "ui-card" + (caution ? " ui-card--caution" : "");
+    byId("energyHead").innerHTML = ui.iconTile(caution ? "alert" : "battery", { variant: caution ? "caution" : "solid" }) + (caution ? "Battery · charging slowly" : "Battery") + '<a class="ui-card__link" href="#">Open energy →</a>';
+    byId("hero").innerHTML = (caution ? "41" : "64") + '<span class="ui-hero__unit">%</span>';
+    byId("delta").innerHTML = caution ? '<b class="ui-delta__chip ui-delta__chip--down">↓ 9%</b><span>since 06:00</span>' : '<b class="ui-delta__chip">↑ 12%</b><span>since sunrise 06:41</span>';
+    byId("sparkSolar").innerHTML = ui.sparkline([0, 0, 0.2, 0.9, 1.8, 2.6, 3.0, 3.12]);
+    byId("sparkLoad").innerHTML = ui.sparkline([0.9, 0.7, 1.4, 2.1, 1.2, 1.1, 1.6, 1.48]);
+    byId("sparkGrid").innerHTML = ui.sparkline([0.4, 0.3, 0.2, 0, 0, 0, 0, 0]);
+    var today = [0, 0, 0, 0, 0, 0, 0.1, 0.6, 1.9, 3.1, 4.6, 5.8, 6.6, 6.9, 6.4, 5.2, 3.6, 1.8, 0.4, 0, 0, 0, 0, 0];
+    var nowHour = 8;
+    byId("chart").innerHTML = today.map(function (value, hour) {
+      var height = Math.max(value / 7.2 * 100, 2);
+      return '<div class="ui-chart__col' + (hour > nowHour ? " is-future" : hour === nowHour ? " is-now" : "") + '"><i style="height:' + height + '%"></i></div>';
+    }).join("") + '<div class="ui-chart__now" style="left: calc(' + ((nowHour + 0.5) / 24 * 100) + '% - 1px)"><span>NOW 08:24</span></div><div class="ui-chart__note" style="right: 0; top: 4px">forecast 34.2 kWh</div>';
+  }
+
+  function renderQueue() {
+    byId("queueIcon").innerHTML = ui.iconTile("check", { variant: queue.length ? "accent" : "" });
+    byId("queueCount").textContent = queue.length;
+    byId("queueCount").hidden = queue.length === 0;
+    byId("queue").innerHTML = queue.length === 0 ? '<div class="ui-empty">Nothing needs you</div>' : queue.map(function (item, index) {
+      if (index > 0) { return '<button class="ui-queue__compact" data-dismiss="' + item.id + '"><b>' + item.title + "</b><span>" + item.age + "</span></button>"; }
+      return '<div class="ui-queue__item ui-queue__item--first"><div class="ui-queue__meta"><span>' + item.entity + "</span><span>" + item.age + '</span></div><div class="ui-queue__title">' + item.title + '</div><div class="ui-queue__reason">' + item.reason + '</div><div class="ui-queue__actions"><button class="ui-button ui-button--accent ui-button--small" data-act="' + item.id + '">' + item.primary + '</button><button class="ui-button ui-button--secondary ui-button--small" data-dismiss="' + item.id + '">' + item.secondary + "</button></div></div>";
+    }).join("");
+  }
+
+  function renderAnomaly() {
+    var anomaly = byId("anomaly");
+    if (scenario === "clear") { anomaly.hidden = true; return; }
+    anomaly.hidden = false;
+    if (scenario === "caution") {
+      anomaly.className = "ui-anomaly ui-anomaly--caution";
+      anomaly.innerHTML = ui.iconTile("alert", { variant: "caution", small: true }) + '<p class="ui-anomaly__text"><b>Battery is charging 2.5× slower since 07:40.</b> Victron reports 28 A of its 70 A limit while 2.1 kW of solar is spare.</p><button class="ui-button ui-button--primary ui-button--small">Open charger</button><button class="ui-button ui-button--quiet ui-button--small" data-clear>Dismiss</button>';
+    } else {
+      anomaly.className = "ui-anomaly ui-anomaly--fault";
+      anomaly.innerHTML = ui.iconTile("alert", { variant: "fault", small: true }) + '<p class="ui-anomaly__text"><b>Govee lights dropped off 5 times overnight,</b> 4 to 11 minutes each, all after the 02:00 Wi-Fi channel change.</p><button class="ui-button ui-button--primary ui-button--small">Open Govee</button><button class="ui-button ui-button--quiet ui-button--small" data-clear>Dismiss</button>';
+    }
+  }
+
+  function renderDevices() {
+    byId("devicesIcon").innerHTML = ui.iconTile("bolt");
+    byId("tiles").innerHTML = devices.map(function (device) {
+      var state = device.on ? (device.cautionWhenOn ? " is-caution" : " is-on") : "";
+      return '<button class="ui-tile' + state + '" data-device="' + device.id + '" aria-pressed="' + device.on + '">' + ui.iconTile(device.icon, { small: true }) + '<span class="ui-tile__name">' + device.name + '</span><span class="ui-tile__state">' + (device.on ? device.onText : device.offText) + "</span></button>";
+    }).join("");
+    byId("devicesOn").textContent = devices.filter(function (device) { return device.on; }).length + " on";
+  }
+
+  function renderClimate() {
+    byId("climateIcon").innerHTML = ui.iconTile("thermometer");
+    byId("arc").innerHTML = ui.arcMeter((68 - 55) / 30 * 100, (setpoint - 55) / 30 * 100);
+    byId("arcLabel").textContent = "Set to " + setpoint + "°";
+  }
+
+  function renderCameras() {
+    byId("camerasIcon").innerHTML = ui.iconTile("camera");
+    byId("cameras").innerHTML = [["Driveway", "08:02", true], ["Front door", "No events", false], ["Backyard", "02:47", false], ["Pool", "07:51", true]].map(function (camera, index) {
+      return '<div class="ui-camera">' + ui.cameraScene(index * 977 + 31, night) + '<div class="ui-camera__top"><span>' + camera[0] + "</span>" + (camera[2] ? '<span class="ui-camera__new">New</span>' : "") + '</div><div class="ui-camera__bottom"><span class="ui-camera__time">' + camera[1] + "</span></div></div>";
+    }).join("");
+  }
+
+  function render() { renderRail(); renderAnomaly(); renderEnergy(); renderQueue(); renderDevices(); renderClimate(); renderCameras(); }
+
+  document.addEventListener("click", function (event) {
+    var tile = event.target.closest("[data-device]");
+    if (tile) {
+      var device = devices.find(function (candidate) { return candidate.id === tile.dataset.device; });
+      device.on = !device.on;
+      if (device.id === "garage" && !device.on) { queue = queue.filter(function (item) { return item.id !== "garage"; }); }
+      render(); return;
+    }
+    var act = event.target.closest("[data-act]");
+    if (act) {
+      var target = devices.find(function (candidate) { return candidate.id === act.dataset.act; });
+      if (target) { target.on = false; }
+      queue = queue.filter(function (item) { return item.id !== act.dataset.act; });
+      render(); return;
+    }
+    var dismiss = event.target.closest("[data-dismiss]");
+    if (dismiss) { queue = queue.filter(function (item) { return item.id !== dismiss.dataset.dismiss; }); render(); return; }
+    if (event.target.closest("[data-clear]")) { scenario = "clear"; render(); }
+  });
+  document.addEventListener("keydown", function (event) {
+    if (!queue.length) { return; }
+    if (event.key === "Enter") { document.querySelector("[data-act]").click(); }
+    if (event.key === "Escape") { document.querySelector("[data-dismiss]").click(); }
+  });
+  byId("cooler").addEventListener("click", function () { setpoint = Math.max(60, setpoint - 1); renderClimate(); });
+  byId("warmer").addEventListener("click", function () { setpoint = Math.min(80, setpoint + 1); renderClimate(); });
+  render();
+})();
+</script>
+</body>
+</html>
