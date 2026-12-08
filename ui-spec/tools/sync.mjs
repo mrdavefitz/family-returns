@@ -69,7 +69,10 @@ function fingerprintFolder(folder) {
             if (name.isDirectory()) { walk(fullPath); continue; }
             const relativePath = relative(folder, fullPath).split(sep).join("/");
             if (relativePath === "MANIFEST.json") { continue; }
-            fingerprints[relativePath] = createHash("sha256").update(readFileSync(fullPath)).digest("hex");
+            // Line endings don't count: git on Windows (core.autocrlf=true) checks text out as CRLF.
+            const bytes = readFileSync(fullPath);
+            const normalised = bytes.includes(13) ? Buffer.from(bytes.toString("latin1").replace(/\r\n/g, "\n"), "latin1") : bytes;
+            fingerprints[relativePath] = createHash("sha256").update(normalised).digest("hex");
         }
     };
     walk(folder);
@@ -160,13 +163,24 @@ for (const skill of readdirSync(skillsSource)) {
 mkdirSync(join(appRoot, ".github", "workflows"), { recursive: true });
 cpSync(join(releaseFolder, "app-kit", "workflows", "ui-spec.yml"), join(appRoot, ".github", "workflows", "ui-spec.yml"));
 
+/* ---------- 2b. keep the vendored copy byte-for-byte on every OS (no CRLF conversion on Windows checkouts) ---------- */
+
+const attributesPath = join(appRoot, ".gitattributes");
+const attributesLine = "ui-spec/** -text";
+const attributesText = existsSync(attributesPath) ? readFileSync(attributesPath, "utf8") : "";
+if (!attributesText.split(/\r?\n/).includes(attributesLine)) {
+    writeFileSync(attributesPath, attributesText + (attributesText && !attributesText.endsWith("\n") ? "\n" : "") + "# ui-spec: vendored copy, keep as released\n" + attributesLine + "\n");
+}
+
 /* ---------- 3. hooks in .claude/settings.json (merged, never overwriting the app's other settings) ---------- */
 
 const settingsPath = join(appRoot, ".claude", "settings.json");
 const settings = readJson(settingsPath, {});
 settings.hooks = settings.hooks || {};
-const checkCommand = "node \"$CLAUDE_PROJECT_DIR/ui-spec/tools/check.mjs\" --hook";
-const statusCommand = "node \"$CLAUDE_PROJECT_DIR/ui-spec/tools/sync.mjs\" --status";
+// ${CLAUDE_PROJECT_DIR:-.} falls back to the session folder, so a missing variable can't turn the hook into a
+// "module not found" error, which Claude Code treats as non-blocking (the write would go through unchecked).
+const checkCommand = "node \"${CLAUDE_PROJECT_DIR:-.}/ui-spec/tools/check.mjs\" --hook";
+const statusCommand = "node \"${CLAUDE_PROJECT_DIR:-.}/ui-spec/tools/sync.mjs\" --status";
 const isOurs = entry => (entry.hooks || []).some(hook => /ui-spec\/tools\/(check|sync)\.mjs/.test(hook.command || ""));
 settings.hooks.PreToolUse = (settings.hooks.PreToolUse || []).filter(entry => !isOurs(entry));
 settings.hooks.PreToolUse.push({ matcher: "Write|Edit|MultiEdit", hooks: [{ type: "command", command: checkCommand, timeout: 30 }] });
