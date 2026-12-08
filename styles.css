@@ -2,7 +2,7 @@
    Every colour, shadow, font and space comes from the spec's tokens. Components are the spec's
    .ui-* classes, set in index.html and app.js. This file only arranges them for a phone-first,
    single-column app, plus the few app pieces the spec builds from tokens (rows, facts, codes).
-   COLOUR  neutrals; magenta only for Needs you; caution and fault only when a return is due soon,
+   COLOUR  neutrals; teal only for Needs you; caution and fault only when a return is due soon,
            late, or a refund is slow. Drop-off places are neutral until P-0001 is decided. */
 
 /* The page follows the phone's day or night setting. color-scheme also gives the email frame
