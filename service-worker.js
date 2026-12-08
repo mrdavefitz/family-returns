@@ -4,7 +4,7 @@
    - Shows an alert when the Sheet says a return was added for this phone's person (see PhoneAlerts.gs). */
 "use strict";
 
-const APP_CACHE_NAME = "family-returns-app-v15";
+const APP_CACHE_NAME = "family-returns-app-v17";
 const SHARED_PICTURE_CACHE_NAME = "family-returns-shared";
 const APP_FILES = ["./", "index.html", "ui-spec/dist/standard.css", "styles.css", "app.js", "qrcode.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png"];
 
@@ -30,9 +30,12 @@ self.addEventListener("fetch", event => {
   }
 
   // The app's own files: try the network first so updates arrive, fall back to the saved copy offline.
+  // "no-cache" asks the server every time, so a new page never runs with an old stylesheet or script
+  // from the browser's short-term cache (GitHub Pages lets browsers keep files for 10 minutes).
   if (event.request.method === "GET" && requestUrl.origin === self.location.origin) {
+    const freshRequest = event.request.mode === "navigate" ? event.request : new Request(event.request, { cache: "no-cache" });
     event.respondWith(
-      fetch(event.request)
+      fetch(freshRequest)
         .then(response => {
           const copy = response.clone();
           if (response.ok) caches.open(APP_CACHE_NAME).then(cache => cache.put(event.request, copy));
