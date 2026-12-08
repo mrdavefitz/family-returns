@@ -564,7 +564,7 @@ function renderNeedsYou(isLoading) {
   const container = elementById("needs-you");
   if (isLoading) { container.innerHTML = ""; return; }
   const items = itemsThatNeedYou(applicationState.returnRecords);
-  // Magenta only when something needs you: the count, the rail badge, the compact pill and the first item.
+  // Teal only when something needs you: the count, the rail badge, the compact pill and the first item.
   const railBadge = elementById("rail-needs-badge");
   railBadge.hidden = !items.length;
   railBadge.textContent = String(items.length);
@@ -579,7 +579,7 @@ function renderNeedsYou(isLoading) {
   }
   container.innerHTML = head + '<div class="ui-queue">' + items.map((item, index) => {
     const record = item.record;
-    // Only the first item is magenta and carries the screen's one lit (accent) button.
+    // Only the first item is teal and carries the screen's one lit (accent) button.
     const buttonClass = index === 0 ? "ui-button ui-button--accent ui-button--small" : "ui-button ui-button--secondary ui-button--small";
     // The spec's queue item: a mono line (why, and when it was added), the title, then the action.
     return '<div class="ui-queue__item' + (index === 0 ? " ui-queue__item--first" : "") + '">' +

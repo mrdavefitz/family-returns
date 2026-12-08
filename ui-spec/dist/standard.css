@@ -33,14 +33,14 @@
 
 :root,
 [data-theme="light"] {
-    /* ---- Neutrals: tinted 3% toward the accent hue so the page feels warm, never slate ---- */
-    --ground: #f3f1f2;              /* 60%: page background */
+    /* ---- Neutrals: the page, sunk fills and lines lean slightly toward the teal accent; ink stays warm ---- */
+    --ground: #eef2f1;              /* 60%: page background */
     --surface: #ffffff;             /* 30%: cards and raised controls */
-    --surface-sunk: #ebe8ea;        /* recessed: tracks, segmented controls, off tiles, secondary buttons */
+    --surface-sunk: #e3e8e8;        /* recessed: tracks, segmented controls, off tiles, secondary buttons */
     --ink: #18161a;                 /* text, icons, primary button fill, single-series chart marks */
     --ink-muted: #625d64;           /* labels and secondary text (5.9:1 on ground) */
     --ink-faint: #a8a3a9;           /* decorative only: empty ticks, axis lines. Never text. */
-    --divider: #e5e1e4;             /* hairlines between rows. Never a card outline. */
+    --divider: #dde3e2;             /* hairlines between rows. Never a card outline. */
 
     /* ---- Rail (navigation) ---- */
     --rail: #18161a;
@@ -48,22 +48,22 @@
     --rail-active: #343036;         /* active item background */
     --on-rail-active: #ffffff;      /* active item icon */
 
-    /* ---- Accent (10%): magenta means "your turn" ---- */
-    --accent: #e0569f;              /* badges, counts, New tags, focus of attention; text on it is --on-accent */
+    /* ---- Accent (10%): teal means "your turn" ---- */
+    --accent: #00a697;              /* badges, counts, New tags, focus of attention; text on it is --on-accent */
     --on-accent: #18161a;
-    --accent-strong: #c2367f;       /* the lit accent button fill inside Needs you; text on it is --on-accent-strong */
+    --accent-strong: #007f73;       /* the lit accent button fill inside Needs you; text on it is --on-accent-strong */
     --on-accent-strong: #ffffff;
-    --accent-tint: #fbe4f0;         /* fill of the waiting item */
-    --accent-deep: #8c1d57;         /* ids and ages written on the tint */
+    --accent-tint: #dcf7f2;         /* fill of the waiting item */
+    --accent-deep: #00574e;         /* ids and ages written on the tint */
 
     /* ---- Status: only when something is wrong ---- */
-    --caution-tint: #fdebd9;
-    --caution: #f0a15b;
-    --caution-deep: #8a4a0c;
-    --fault-tint: #fbe1dc;
-    --fault: #e8735f;
-    --fault-deep: #922d1b;
-    --healthy: #3fa58a;             /* the small healthy dot. Healthy is never a filled pill. */
+    --caution-tint: #feecd1;
+    --caution: #efb146;
+    --caution-deep: #734d00;
+    --fault-tint: #ffd7d0;
+    --fault: #e8282a;
+    --fault-deep: #8c0007;
+    --healthy: #48a260;             /* the small healthy dot. Healthy is never a filled pill. */
 
     /* ---- Data palette: inside charts, legends and sparklines only ---- */
     --data-solar: #f2c94c;
@@ -80,39 +80,39 @@
     --shadow-raised: inset 0 1px 0 #ffffffcc, 0 1px 2px #18161a14, 0 6px 16px -8px #18161a29;
     --shadow-sunk: inset 0 1px 2px #18161a1f;
     --shadow-lit: inset 0 1px 0 #ffffff2e, inset 0 -2px 0 #00000059, 0 1px 2px #00000040, 0 8px 20px -8px #18161a8c;
-    --shadow-lit-accent: inset 0 1px 0 #ffffff40, inset 0 -2px 0 #00000040, 0 1px 2px #00000040, 0 8px 20px -8px #c2367f99;
+    --shadow-lit-accent: inset 0 1px 0 #ffffff40, inset 0 -2px 0 #00000040, 0 1px 2px #00000040, 0 8px 20px -8px #007f7399;
     --shadow-pressed: inset 0 2px 4px #00000066;
     --shadow-overlay: 0 1px 2px #18161a1f, 0 16px 40px -12px #18161a59;
 }
 
 [data-theme="dark"] {
-    --ground: #121013;
-    --surface: #1c191d;
-    --surface-sunk: #161317;
+    --ground: #0c0f0f;
+    --surface: #141818;
+    --surface-sunk: #0f1212;
     --ink: #efecef;
     --ink-muted: #a59fa6;
     --ink-faint: #4a454b;
-    --divider: #2c282d;
+    --divider: #222827;
 
     --rail: #0b0a0c;
     --on-rail: #8d878e;
     --rail-active: #2a262b;
     --on-rail-active: #ffffff;
 
-    --accent: #ec74b4;
+    --accent: #4ac8ba;
     --on-accent: #18161a;
-    --accent-strong: #ec74b4;
+    --accent-strong: #4ac8ba;
     --on-accent-strong: #18161a;
-    --accent-tint: #331626;
-    --accent-deep: #f6a9d1;
+    --accent-tint: #072a26;
+    --accent-deep: #a1dfd6;
 
-    --caution-tint: #33220f;
-    --caution: #f0a15b;
-    --caution-deep: #f7be86;
-    --fault-tint: #341712;
-    --fault: #ec806d;
-    --fault-deep: #f5a191;
-    --healthy: #5fc5ae;
+    --caution-tint: #2f210c;
+    --caution: #ebb353;
+    --caution-deep: #eec78a;
+    --fault-tint: #431613;
+    --fault: #ff655a;
+    --fault-deep: #ffb1a6;
+    --healthy: #6fc884;
 
     --data-solar: #e8c14a;
     --data-battery: #5fc5ae;
@@ -126,7 +126,7 @@
     --shadow-raised: inset 0 1px 0 #ffffff0f, 0 1px 2px #00000066, 0 8px 20px -8px #00000099;
     --shadow-sunk: inset 0 1px 2px #00000080;
     --shadow-lit: inset 0 1px 0 #ffffff66, inset 0 -2px 0 #00000033, 0 1px 2px #00000080, 0 8px 20px -8px #efecef40;
-    --shadow-lit-accent: inset 0 1px 0 #ffffff66, inset 0 -2px 0 #00000033, 0 1px 2px #00000080, 0 8px 20px -8px #ec74b480;
+    --shadow-lit-accent: inset 0 1px 0 #ffffff66, inset 0 -2px 0 #00000033, 0 1px 2px #00000080, 0 8px 20px -8px #4ac8ba80;
     --shadow-pressed: inset 0 2px 4px #00000066;
     --shadow-overlay: 0 1px 2px #00000080, 0 16px 40px -12px #000000cc;
 }
@@ -165,16 +165,16 @@
 /* Follow the operating system theme when the page sets none. */
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme]) {
-        --ground: #121013; --surface: #1c191d; --surface-sunk: #161317; --ink: #efecef; --ink-muted: #a59fa6; --ink-faint: #4a454b; --divider: #2c282d;
+        --ground: #0c0f0f; --surface: #141818; --surface-sunk: #0f1212; --ink: #efecef; --ink-muted: #a59fa6; --ink-faint: #4a454b; --divider: #222827;
         --rail: #0b0a0c; --on-rail: #8d878e; --rail-active: #2a262b; --on-rail-active: #ffffff;
-        --accent: #ec74b4; --on-accent: #18161a; --accent-strong: #ec74b4; --on-accent-strong: #18161a; --accent-tint: #331626; --accent-deep: #f6a9d1;
-        --caution-tint: #33220f; --caution: #f0a15b; --caution-deep: #f7be86; --fault-tint: #341712; --fault: #ec806d; --fault-deep: #f5a191; --healthy: #5fc5ae;
+        --accent: #4ac8ba; --on-accent: #18161a; --accent-strong: #4ac8ba; --on-accent-strong: #18161a; --accent-tint: #072a26; --accent-deep: #a1dfd6;
+        --caution-tint: #2f210c; --caution: #ebb353; --caution-deep: #eec78a; --fault-tint: #431613; --fault: #ff655a; --fault-deep: #ffb1a6; --healthy: #6fc884;
         --data-solar: #e8c14a; --data-battery: #5fc5ae; --data-load: #a895ea; --data-grid: #7aa5ef; --data-water: #5cc0de; --data-generator: #cdb991;
         --focus-ring: #a9c4f5;
         --shadow-raised: inset 0 1px 0 #ffffff0f, 0 1px 2px #00000066, 0 8px 20px -8px #00000099;
         --shadow-sunk: inset 0 1px 2px #00000080;
         --shadow-lit: inset 0 1px 0 #ffffff66, inset 0 -2px 0 #00000033, 0 1px 2px #00000080, 0 8px 20px -8px #efecef40;
-        --shadow-lit-accent: inset 0 1px 0 #ffffff66, inset 0 -2px 0 #00000033, 0 1px 2px #00000080, 0 8px 20px -8px #ec74b480;
+        --shadow-lit-accent: inset 0 1px 0 #ffffff66, inset 0 -2px 0 #00000033, 0 1px 2px #00000080, 0 8px 20px -8px #4ac8ba80;
         --shadow-overlay: 0 1px 2px #00000080, 0 16px 40px -12px #000000cc;
     }
 }
