@@ -41,8 +41,19 @@ a.ui-button { text-decoration: none; }
    over the first 64px, and the opaque compact bar slides down and stays at the top (standard.css 3.7). */
 .ui-phone__scroller { scrollbar-width: none; }
 .ui-phone__header, .ui-phone__body { width: 100%; max-width: 592px; margin-inline: auto; }
-.phone-header { flex-direction: column; align-items: stretch; gap: var(--space-8); padding-top: calc(env(safe-area-inset-top, 0px) + var(--space-16)); }
-.phone-header .topbar-actions { justify-content: flex-end; }
+.phone-header { padding-top: 0; }
+/* The button row stays at the top while the page scrolls, above the compact bar (z-index 2) once it
+   slides in. Its buttons line up with the compact bar's middle (8px down, 44px tall, in a 60px bar).
+   Only the buttons take taps, so the row never blocks the page under its empty part. */
+.phone-topbar {
+  position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--space-8)); z-index: 3;
+  width: 100%; max-width: 592px; margin: calc(env(safe-area-inset-top, 0px) + var(--space-8)) auto 0;
+  padding: 0 var(--space-16) 0 var(--space-24);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-8);
+  pointer-events: none;
+}
+.phone-topbar .topbar-actions { pointer-events: auto; flex: none; }
+.phone-topbar .ui-phone__context { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ui-phone__compact { justify-content: flex-start; }
 .ui-phone__compact b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .compact-chip { background: var(--surface-sunk); border-radius: var(--radius-8); padding: var(--space-4) var(--space-8); white-space: nowrap; }
