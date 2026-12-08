@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/ui-spec/tools/check.mjs\" --hook",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/ui-spec/tools/check.mjs\" --hook",
             "timeout": 30
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/ui-spec/tools/sync.mjs\" --status",
+            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/ui-spec/tools/sync.mjs\" --status",
             "timeout": 15
           }
         ]

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.0.1 — 2026-12-08
+- Fix: `sync --verify` no longer reports every vendored file as edited on Windows, where git checks text out with CRLF. Line endings are ignored when fingerprinting.
+- Sync adds `ui-spec/** -text` to the app's `.gitattributes`, so the vendored copy stays byte-for-byte as released on every OS. The spec repo itself is stored with LF.
+- Fix: the hook commands use `${CLAUDE_PROJECT_DIR:-.}`, so a missing variable can't turn the write hook into a non-blocking error that lets off-spec writes through.
+
 ## 3.0.0 — 2026-12-07
 - First release of the governed spec, built from eight design sources: Emil Kowalski's skills, Admin Dashboard V15, Dashboard V22, Fieldnote, the spacing scale, lit buttons, the scroll-driven phone header, and 60-30-10 colour.
 - Colours: neutral by default, with magenta meaning "your turn". Status colours appear only when something is wrong, and system colours only inside charts.
