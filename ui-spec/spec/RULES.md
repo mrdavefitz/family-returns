@@ -20,8 +20,9 @@ These rules are binding for every screen in this app. The full standard with pic
 - **C2.** 60% is `--ground`, 30% is `--surface` and `--surface-sunk`, and 10% is `--accent` (teal).
 - **C3.** Teal means **your turn** and nothing else. It's used for: the Needs you count, the first Needs you item and its primary button, New tags, the badge on the Home rail icon, and the badge on the Home tab.
 - **C4.** `--caution-*` and `--fault-*` appear only when something is wrong. The whole affected card or line takes the tint. Healthy is a small `--healthy` dot with muted text. A form box that is empty but should be filled may take `.ui-input--caution` (or `.ui-select--caution`), with a caution line saying what is missing; it goes as soon as the box has a value. A wrong value is a fault (`aria-invalid`), never caution.
-- **C5.** `--data-*` colours appear only inside multi-series charts and their legends. They're never used for cards, tiles, icons or text.
-- **C6.** No more than three colour families on screen: neutrals, the accent, and one status.
+- **C5.** `--data-*` colours appear only inside multi-series charts and their legends, and as the group colours of `.ui-group--1` to `--3`. They're never used for other cards, tiles, icons or text.
+- **C8.** Show the levels of a grouped list with colour and indentation, using `.ui-group`: the head in the group's colour, sections stepped in on a lighter step of it, rows stepped in again on plain surface. At most three group colours on a screen; anything else, and anything unsorted, is the neutral `.ui-group`. A group keeps its colour everywhere in the app, and its head always has an icon and words. Teal, caution and fault are never group colours.
+- **C6.** No more than three colour families on screen: neutrals, the accent, and one status. Group colours (C8) don't count.
 - **C7 [checked].** No gradients, `backdrop-filter`, or `filter: blur`.
 
 ## Depth

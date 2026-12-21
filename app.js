@@ -418,12 +418,12 @@ function exampleReturns() {
   const me = applicationState.personName || "You";
   const example = (id, itemName, dropOffPlace, days, more) => ({ id: "example-" + id, itemName, storeName: "Amazon", dropOffPlace, deadlineDate: addDaysToToday(days), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-RETURN-" + id, bringItems: ["The item"], ownedBy: me, createdAt: Date.now() - id * 1e8, ...more });
   return [
-    example(1, "Rain jacket, size M", "UPS Store", 2, { refundAmount: "49.99" }),
-    example(2, "Phone tripod", "UPS Store", 40, { refundAmount: "22.50" }),
-    example(3, "Desk lamp", "UPS Store", 40, { refundAmount: "31.00", ownedBy: "Alex" }),
-    example(4, "Queen sheet set", "UPS Store", 40, { refundAmount: "37.70", ownedBy: "Alex" }),
-    example(5, "Running shorts", "UPS Store", 40, { refundAmount: "27.91" }),
-    example(6, "Kids snow boots", "Same store", 12, { storeName: "Kohl's", codeFormat: "", codeText: "", bringItems: ["The item", "Receipt", "Card used to pay"], refundAmount: "38" }),
+    example(1, "Rain jacket, size M", "UPS Store", 2, { packingNeeded: "none", refundAmount: "49.99" }),
+    example(2, "Phone tripod", "UPS Store", 40, { packingNeeded: "box", refundAmount: "22.50" }),
+    example(3, "Desk lamp", "UPS Store", 40, { packingNeeded: "box", refundAmount: "31.00", ownedBy: "Alex" }),
+    example(4, "Queen sheet set", "UPS Store", 40, { packingNeeded: "none", refundAmount: "37.70", ownedBy: "Alex" }),
+    example(5, "Running shorts", "UPS Store", 40, { packingNeeded: "none", refundAmount: "27.91" }),
+    example(6, "Kids snow boots", "Same store", 12, { packingNeeded: "none", storeName: "Kohl's", codeFormat: "", codeText: "", bringItems: ["The item", "Receipt", "Card used to pay"], refundAmount: "38" }),
     example(7, "Table lamp", "Same store", -6, { storeName: "Target", status: STATUS.returned, returnedOn: addDaysToToday(-14), refundAmount: "34.99" }),
     example(8, "Desk chair", "Same store", -20, { storeName: "Costco", status: STATUS.refunded, returnedOn: addDaysToToday(-25), refundedOn: addDaysToToday(-22), refundAmount: "149.99" })
   ];
@@ -468,7 +468,11 @@ function isRefundLate(record) {
    Icons, drawn inline so they work offline
    ========================================================================= */
 const ICONS = {
-  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>'
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>',
+  dropOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h15M13 6l6 6-6 6"/></svg>',
+  box: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Zm0 0L12 12l9-4.5M12 12v9"/></svg>',
+  label: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 4h16v16H4zM8 8h8M8 11.5h5M8 15v1.5M11 15v1.5M13.5 15v1.5M16 15v1.5"/></svg>',
+  unknown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18h.01"/></svg>'
 };
 
 /* =========================================================================
@@ -490,6 +494,25 @@ function isLate(record) {
   return record.status === STATUS.toReturn && days !== null && days < 0;
 }
 function plural(count, singular, pluralWord) { return count + " " + (count === 1 ? singular : (pluralWord || singular + "s")); }
+
+/* =========================================================================
+   How a return has to be packed: the first thing the list is split by
+   ========================================================================= */
+/**
+ * Easiest first. For returns that came from an email the answer is read from the email (packingNeededFrom in
+ * apps-script/Code.gs); anyone can set or correct it in Add and Edit. Blank means nobody has said, and it is never guessed.
+ */
+const PACKING_GROUPS = [
+  { value: "none", colourClass: "ui-group--1", icon: "dropOff", title: "Just drop off", choice: "Just drop it off", hint: "No box, no label." },
+  { value: "box", colourClass: "ui-group--2", icon: "box", title: "Needs a box", choice: "Needs a box", hint: "The store prints the label." },
+  { value: "boxAndLabel", colourClass: "ui-group--3", icon: "label", title: "Needs a box and a label", choice: "Box and label", hint: "Print the label before you go." },
+  { value: "", colourClass: "", icon: "unknown", title: "Packing not known", choice: "Not sure", hint: "Open it to say how." }
+];
+function packingGroupOf(record) {
+  return PACKING_GROUPS.find(group => group.value === (record.packingNeeded || "")) || PACKING_GROUPS[PACKING_GROUPS.length - 1];
+}
+/** A printed label does the job of the code, so these are never asked for one. */
+function needsPrintedLabel(record) { return record.packingNeeded === "boxAndLabel"; }
 
 /* =========================================================================
    Words for one return
@@ -575,17 +598,22 @@ function isTicked(record) {
 }
 function isWithSomeoneElse(record) { return !record.isSurprise && Boolean(record.assignedTo) && record.assignedTo !== applicationState.personName; }
 document.addEventListener("change", event => {
-  const recordId = event.target.dataset && event.target.dataset.tick;
-  if (!recordId) return;
-  const record = recordById(recordId);
+  const ids = event.target.dataset && event.target.dataset.tick;
+  if (!ids) return;
   const isOn = event.target.checked;
-  if (record.isSurprise) {
-    const others = applicationState.tickedSurpriseIds.filter(id => id !== recordId);
-    applicationState.tickedSurpriseIds = isOn ? [...others, recordId] : others;
+  // A group's tick leaves alone what the other person has already said they're taking.
+  const records = ids.split(",").map(recordById).filter(record => record && isTicked(record) !== isOn && (!ids.includes(",") || !isWithSomeoneElse(record)));
+  const surpriseIds = records.filter(record => record.isSurprise).map(record => record.id);
+  if (surpriseIds.length) {
+    const others = applicationState.tickedSurpriseIds.filter(id => !surpriseIds.includes(id));
+    applicationState.tickedSurpriseIds = isOn ? [...others, ...surpriseIds] : others;
     writeStorage(STORAGE_KEYS.tickedSurprises, applicationState.tickedSurpriseIds);
-    renderReturnPlace();
-  } else updateRecord(recordId, { assignedTo: isOn ? applicationState.personName : "" }).catch(saveFailed);
-  const box = document.querySelector('[data-tick="' + CSS.escape(recordId) + '"]');
+  }
+  records.filter(record => !record.isSurprise).forEach(record => updateRecord(record.id, { assignedTo: isOn ? applicationState.personName : "" }).catch(saveFailed));
+  // Drawn again even when nothing changed, so the tick shows what's true.
+  lastHtmlByElement.delete(elementById("pile"));
+  renderReturnPlace();
+  const box = document.querySelector('[data-tick="' + CSS.escape(ids) + '"]');
   if (box) box.focus({ preventScroll: true });
 });
 
@@ -599,27 +627,46 @@ function sharedDate(records) {
 /** The short line under a name: only what tells this return apart from the others in its pile. */
 function rowNoteHtml(record, pile, commonDate) {
   const parts = [];
+  if (isWithSomeoneElse(record)) parts.push(escapeHtml(record.assignedTo) + " is taking it");
   const days = daysFromToday(record.deadlineDate);
   if (days === null) parts.push("No date");
   else if (days < 0) parts.push('<span class="app-late">' + plural(-days, "day") + " late</span>");
   else if (days <= DAYS_UNTIL_URGENT) parts.push('<span class="app-warn">Due ' + (days === 0 ? "today" : days === 1 ? "tomorrow" : escapeHtml(friendlyDate(record.deadlineDate))) + "</span>");
   else if (record.deadlineDate !== commonDate) parts.push("Due " + escapeHtml(friendlyDate(record.deadlineDate)));
-  if (record.isSurprise) parts.push("Only you see this");
-  else if (whoseText(record)) parts.push(escapeHtml(whoseText(record)));
   if (new Set(pile.map(other => other.storeName)).size > 1 && record.dropOffPlace !== "Same store" && record.storeName && !isNameless(record)) parts.push(escapeHtml(record.storeName));
   if (record.refundAmount) parts.push(escapeHtml(formatMoney(record.refundAmount)));
-  const twins = pile.filter(other => !other.isSurprise && !record.isSurprise && listName(other) === listName(record) && ownerOf(other) === ownerOf(record) && String(other.refundAmount) === String(record.refundAmount));
+  const twins = pile.filter(other => !other.isSurprise && listName(other) === listName(record) && ownerOf(other) === ownerOf(record) && String(other.refundAmount) === String(record.refundAmount));
   if (twins.length > 1) parts.push((twins.indexOf(record) + 1) + " of " + twins.length);
   return parts.join(", ");
 }
 function pileRowHtml(record, pile, commonDate, canTick) {
   const id = escapeHtml(record.id);
   const name = escapeHtml(listName(record));
-  const missing = !record.dropOffPlace ? ["where", "Pick store"] : !hasCode(record) ? ["picture", "Add code"] : null;
+  const missing = !record.dropOffPlace ? ["where", "Pick store"] : !hasCode(record) && !needsPrintedLabel(record) ? ["picture", "Add code"] : null;
   return '<div class="pile-row">' +
-    (canTick ? '<label class="tick"><input type="checkbox" data-tick="' + id + '" aria-label="Taking ' + name + '"' + (isTicked(record) ? " checked" : "") + '><span aria-hidden="true"></span></label>' : "") +
+    (canTick ? tickHtml([record], "Taking " + listName(record)) : "") +
     '<button type="button" class="app-row" data-open-return="' + id + '"><span><b>' + name + "</b><small>" + rowNoteHtml(record, pile, commonDate) + "</small></span></button>" +
     (missing ? '<button type="button" class="app-button" data-edit-step="' + missing[0] + '" data-return-id="' + id + '">' + missing[1] + "</button>" : "") + "</div>";
+}
+
+/** One packing group in its own colour, with what belongs to it set in from its edge. The tick on its head takes the whole group. */
+function packingGroupsHtml(records, insideHtmlFor, canTick) {
+  return PACKING_GROUPS.map(group => {
+    const inGroup = records.filter(record => packingGroupOf(record) === group);
+    if (!inGroup.length) return "";
+    return '<div class="ui-card ui-group ' + group.colourClass + '"><div class="ui-group__head">' + '<span class="ui-icon">' + ICONS[group.icon] + '</span><div><h3 class="app-heading">' + escapeHtml(group.title) + '</h3><p class="packing-hint">' + escapeHtml(group.hint) + "</p></div>" +
+      (canTick && inGroup.length > 1 ? tickHtml(inGroup, "Taking all of these: " + group.title) : "") + '</div><div class="ui-group__section">' + insideHtmlFor(inGroup) + "</div></div>";
+  }).join("");
+}
+/** Surprises stay off the main list, even on their owner's phone: a package and how many there are. */
+function surpriseRowHtml(records, canTick) {
+  return '<div class="ui-card row-list"><div class="pile-row">' + (canTick ? tickHtml(records, "Taking your surprises") : "") +
+    '<button type="button" class="app-row" data-open-surprises><span class="surprise"><span class="ui-icon">' + ICONS.box + "</span><b>" + plural(records.length, "surprise") + "</b></span></button></div></div>";
+}
+/** A tick for one return, or for several at once. */
+function tickHtml(records, label) {
+  const ids = records.map(record => record.id).join(",");
+  return '<label class="tick"><input type="checkbox" data-tick="' + escapeHtml(ids) + '" aria-label="' + escapeHtml(label) + '"' + (records.every(isTicked) ? " checked" : "") + '><span aria-hidden="true"></span></label>';
 }
 
 /** The one button: codes for what's ticked, or for the whole pile when nothing is. */
@@ -629,8 +676,9 @@ function pileButtonHtml(pile) {
   const available = pile.records.filter(record => !isWithSomeoneElse(record));
   const ticked = pile.records.filter(isTicked);
   const going = ticked.length ? ticked : available.length ? available : pile.records;
-  // The ones with a code go first, so the cashier isn't kept waiting.
-  const queue = [...going.filter(hasCode), ...going.filter(record => !hasCode(record))];
+  // In the order of the packing groups. Anything without a code goes last, so the cashier isn't kept waiting.
+  const order = record => PACKING_GROUPS.indexOf(packingGroupOf(record)) + (hasCode(record) ? 0 : 10);
+  const queue = [...going].sort((first, second) => order(first) - order(second));
   const count = queue.length === 1 ? "the" : ticked.length ? String(queue.length) : queue.length === 2 ? "both" : "all " + queue.length;
   const label = queue.every(hasCode) ? "Show " + count + (queue.length === 1 ? " code" : " codes")
     : "Hand over " + count + (queue.length === 1 ? " return" : " returns");
@@ -641,7 +689,9 @@ function renderPile(piles, isLoading) {
   const title = elementById("next-title");
   const list = elementById("pile");
   const picker = elementById("store-picker");
-  title.textContent = isLoading || piles.length ? "To return" : "Nothing to return";
+  // The main number counts everything still to go back, surprises too.
+  const total = piles.reduce((sum, { records }) => sum + records.length, 0);
+  title.textContent = isLoading ? "To return" : total ? total + " to return" : "Nothing to return";
   picker.hidden = !piles.length;
   if (!piles.length) {
     setHtml(picker, "");
@@ -658,16 +708,24 @@ function renderPile(piles, isLoading) {
     return '<button type="button" data-pick-place="' + escapeHtml(place) + '" aria-pressed="' + (place === pile.place) + '"><span>' + escapeHtml(place === NO_PLACE ? "No store" : place) + "<small>" + records.length + (soon ? ", " + soon + " due soon" : late ? ", " + late + " late" : " to return") + "</small></span></button>";
   }).join(""));
 
-  const others = pile.records.filter(isWithSomeoneElse);
-  const here = pile.records.filter(record => !others.includes(record));
   const commonDate = sharedDate(pile.records);
   const canTick = pile.place !== NO_PLACE && pile.records.length > 1;
-  const hint = [commonDate ? "Due " + friendlyDate(commonDate) + (pile.records.some(record => record.deadlineDate !== commonDate) ? " unless it says so." : ".") : "",
-    canTick ? "Only taking some? Tick them." : ""].filter(Boolean).join(" ");
-  const rows = records => '<div class="ui-card row-list">' + records.map(record => pileRowHtml(record, pile.records, commonDate, canTick)).join("") + "</div>";
-  const namesTaking = [...new Set(others.map(record => record.assignedTo))];
-  setHtml(list, (hint ? "<p>" + escapeHtml(hint) + "</p>" : "") + (here.length ? rows(here) : "") +
-    namesTaking.map(name => '<h2 class="app-heading">' + escapeHtml(name) + " is taking these</h2>" + rows(others.filter(record => record.assignedTo === name))).join(""));
+  const hint = commonDate ? "Due " + friendlyDate(commonDate) + (pile.records.some(record => record.deadlineDate !== commonDate) ? " unless it says so." : ".") : "";
+  // Each person's own returns stay together, this phone's person first. Inside, what can just be dropped off comes first.
+  const named = pile.records.filter(record => !record.isSurprise);
+  const surprises = pile.records.filter(record => record.isSurprise);
+  const owners = [...new Set([applicationState.personName, ...named.map(ownerOf)])];
+  const isShared = knownPeople().length > 1;
+  const row = record => pileRowHtml(record, pile.records, commonDate, canTick);
+  setHtml(list, (hint ? "<p>" + escapeHtml(hint) + "</p>" : "") + '<div class="people">' + owners.map(owner => {
+    const theirs = named.filter(record => ownerOf(record) === owner);
+    const ownSurprises = owner === applicationState.personName ? surprises : [];
+    if (!theirs.length && !ownSurprises.length) return "";
+    const heading = !owner ? "No name on it" : owner === applicationState.personName ? "Yours" : owner + "'s";
+    return '<section class="stack person" aria-label="' + escapeHtml(heading) + '">' + (isShared ? '<h2 class="app-heading">' + escapeHtml(heading) + " (" + (theirs.length + ownSurprises.length) + ")</h2>" : "") +
+      packingGroupsHtml(theirs, records => records.map(row).join(""), canTick) +
+      (ownSurprises.length ? surpriseRowHtml(ownSurprises, canTick) : "") + "</section>";
+  }).join("") + "</div>");
   setHtml(elementById("pile-button"), pileButtonHtml(pile));
 }
 
@@ -727,10 +785,19 @@ function renderRefundsPlace() {
   setHtml(elementById("refund-list"), html);
 }
 
+/** Your own gift returns, opened from their one row on the list. */
+function renderSurprises() {
+  const surprises = groupReturns(applicationState.returnRecords.filter(record => record.isSurprise)).toReturn;
+  elementById("surprises-text").textContent = "Only you see these. They're hidden from " + otherPeopleText() + " here and on the Family calendar.";
+  setHtml(elementById("surprises-list"), surprises.length ? '<div class="ui-card row-list">' + surprises.map(record => '<button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(fullName(record)) +
+    '</b><small class="' + returnByClass(record) + '">' + escapeHtml(returnByText(record)) + "</small><small>" + escapeHtml(placeOfRecord(record) + ". " + packingGroupOf(record).title) + "</small></span></button>").join("") + "</div>" : '<div class="ui-card"><p>No surprises to return.</p></div>');
+}
+
 /** Redraws whatever could be on screen after new data or a picture arrives. */
 function renderEverythingOpen() {
   renderReturnPlace();
   renderRefundsPlace();
+  renderSurprises();
   renderSettings();
   const sheetId = openSheetId();
   if (sheetId === "detail-sheet") renderDetail();
@@ -747,6 +814,7 @@ document.addEventListener("click", event => {
   else if (data.goPlace) goToPlace(data.goPlace);
   else if (data.openReturn) openDetail(data.openReturn);
   else if (data.showCodes) openStoreQueue(data.showCodes.split(","), data.placeLabel);
+  else if ("openSurprises" in data) openScreen("surprises-sheet");
   else if (data.pickPlace) pickPlace(data.pickPlace);
   else if (data.editStep) openAddSheet(recordById(data.returnId), data.editStep);
   else if ("refresh" in data) refreshNow();
@@ -942,12 +1010,12 @@ elementById("person-save-button").addEventListener("click", () => {
 
 /* =========================================================================
    Add and edit
-   Adding asks one thing per screen: the code, what it is, where it goes back, by when. Editing shows every
+   Adding asks one thing per screen: the code, what it is, where it goes back (and whether it needs a box), by when. Editing shows every
    answer as a row, and a row opens its one screen. "kind" on each open screen says which it is:
    "add" (one of the four), "all" (every answer), "one" (a single answer, back to all), "only" (a single answer, then save).
    ========================================================================= */
 const ADD_STEPS = ["picture", "what", "where", "when"];
-const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", when: "Return it by when?", trip: "Taking it back", order: "Order, refund and notes" };
+const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", packing: "Does it need a box?", when: "Return it by when?", trip: "Taking it back", order: "Order, refund and notes" };
 
 function chipRowHtml(choices, selectedValues, groupName) {
   return choices.map(choice => '<button type="button" data-chip-group="' + groupName + '" data-value="' + escapeHtml(choice.value) + '" aria-pressed="' + (selectedValues.includes(choice.value) ? "true" : "false") + '">' + escapeHtml(choice.label) + "</button>").join("");
@@ -963,7 +1031,7 @@ function openAddSheet(existingRecord, onlyStep) {
   applicationState.draft = isEditing ? { ...existingRecord, bringItems: [...(existingRecord.bringItems || [])] } : {
     id: newRecordId(), itemName: "", storeName: "", dropOffPlace: "", deadlineDate: addDaysToToday(30), deadlineIsEstimate: true,
     bringItems: ["The item"], assignedTo: "", orderNumber: "", refundAmount: "", notes: "", status: STATUS.toReturn,
-    ownedBy: applicationState.personName, isSurprise: false,
+    ownedBy: applicationState.personName, isSurprise: false, packingNeeded: "",
     codeFormat: "", codeText: "", codeImageFileId: "", codeCropFileId: ""
   };
   const draft = applicationState.draft;
@@ -1008,7 +1076,7 @@ function renderAddStep() {
   const screen = currentAddScreen();
   const draft = applicationState.draft;
   if (!screen || !draft) return;
-  document.querySelectorAll("#add-form [data-step]").forEach(block => { block.hidden = block.dataset.step !== screen.step; });
+  document.querySelectorAll("#add-form [data-step]").forEach(block => { block.hidden = !block.dataset.step.split(" ").includes(screen.step); });
   const stepNumber = ADD_STEPS.indexOf(screen.step);
   const isLastStep = stepNumber === ADD_STEPS.length - 1;
   elementById("add-sheet-title").textContent = screen.step === "all" ? (draft.isEditing ? "Edit return" : "Check and save") : screen.kind === "only" && screen.step === "picture" ? "Add the code" : STEP_TITLES[screen.step];
@@ -1040,10 +1108,11 @@ function renderAddButton() {
 function renderAnswers() {
   const draft = applicationState.draft;
   const rows = [
-    ["Return code", draftHasPicture(draft) ? "Added" : "No code yet", "picture"],
+    ["Return code", draftHasPicture(draft) ? "Added" : needsPrintedLabel(draft) ? "Not needed, it has a printed label" : "No code yet", "picture"],
     ["Item", draft.itemName || "Not filled in", "what"],
     ["Bought from", draft.storeName || "Not filled in", "what"],
     ["Goes back to", draft.dropOffPlace ? placeOfRecord(draft) : "Not filled in", "where"],
+    ["Packing", packingGroupOf(draft).title, "packing"],
     ["Return by", draft.deadlineDate ? friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? " (a guess)" : "") : "Not filled in", "when"],
     ["Whose", [draft.ownedBy ? (draft.ownedBy === applicationState.personName ? "Yours" : draft.ownedBy + "'s") : "Not filled in", draft.isSurprise ? "a surprise" : ""].filter(Boolean).join(", "), "when"],
     ["Take with you", (draft.bringItems || []).join(", ") || "Nothing picked", "trip"],
@@ -1088,6 +1157,9 @@ function renderDraftChips() {
     ? "Return by " + friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? ". That's a guess, so change it if the store gives a date." : ".")
     : "Pick a date so you both get reminded.";
 
+  setHtml(elementById("packing-chips"), chipRowHtml(PACKING_GROUPS.map(group => ({ label: group.choice, value: group.value })), [packingGroupOf(draft).value], "packing"));
+  elementById("packing-hint").textContent = draft.packingNeeded ? packingGroupOf(draft).hint : "The store's email or app says which. You can set it later.";
+
   setHtml(elementById("bring-chips"), chipRowHtml(BRING_CHOICES.map(name => ({ label: name, value: name })), draft.bringItems || [], "bring"));
 
   const people = knownPeople();
@@ -1121,6 +1193,8 @@ elementById("add-form").addEventListener("click", event => {
   } else if (group === "place") {
     draft.placeOtherSelected = value === "__other";
     draft.dropOffPlace = value === "__other" ? elementById("drop-off-other-input").value.trim() : value;
+  } else if (group === "packing") {
+    draft.packingNeeded = value;
   } else if (group === "deadline") {
     draft.deadlineDate = addDaysToToday(Number(value));
     draft.deadlineIsEstimate = false;
@@ -1304,7 +1378,7 @@ const RETURN_FIELDS = [
   "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
-  "ownedBy", "isSurprise", "emailCopyFileId"
+  "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded"
 ];
 function cleanRecordForSaving(draft) {
   const record = {};
@@ -1366,7 +1440,8 @@ function renderDetail() {
   const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
   const picture = isToReturn ? codePictureHtml(record, "large") : "";
   const showsOriginal = applicationState.detailShowsOriginal && hasOriginal;
-  setHtml(elementById("detail-code"), picture ? '<div class="ui-card code-panel">' + (showsOriginal ? originalScreenshotHtml(record) : picture) + "</div>" : "");
+  setHtml(elementById("detail-code"), picture ? '<div class="ui-card code-panel">' + (showsOriginal ? originalScreenshotHtml(record) : picture) + "</div>"
+    : isToReturn && needsPrintedLabel(record) ? '<div class="ui-card"><p>This one needs a printed label. Print it from the store\'s email or app, stick it on the packed box, then hand it over.</p></div>' : "");
 
   // The next step is the one solid button; the rest are tinted. Rare actions are under More.
   const button = (action, label, isNext) => '<button type="button" class="app-button' + (isNext ? " app-button--next" : "") + '" data-action="' + action + '">' + label + "</button>";
@@ -1377,12 +1452,14 @@ function renderDetail() {
     if (picture) {
       actions.push(button("mark-returned", "Mark as returned", true));
       if (hasOriginal && record.codeText) actions.push(button("toggle-original", showsOriginal ? "Show the sharp code" : "Code won't scan? Show the picture"));
+    } else if (needsPrintedLabel(record)) {
+      actions.push(button("mark-returned", "Mark as returned", true));
     } else {
       actions.push(button("add-code", "Add the code", true), button("go-without-code", "Go without a code"), button("mark-returned", "Mark as returned"));
     }
     // Past its date: most likely it went back without being marked, or it's staying.
     if (isLate(record)) actions.push(button("keep", "I'm keeping it"));
-    if (isNameless(record) && record.emailCopyFileId) actions.push(button("open-email", "Open the email to see what it is"));
+    if (!packingGroupOf(record).value) actions.push('<button type="button" class="app-button" data-edit-step="packing" data-return-id="' + escapeHtml(record.id) + '">Say how to pack it</button>');
     actions.push(button("edit", "Edit"));
     if (record.deadlineDate && !record.calendarEventId) moreActions.push(link(googleCalendarLink(record), "Add a reminder to Google Calendar"));
     if (!isLate(record)) moreActions.push(button("keep", "I'm keeping it"));
@@ -1392,9 +1469,10 @@ function renderDetail() {
     actions.push(button("reopen", "Put back on the list"), button("edit", "Edit"));
   }
   // The saved copy opens on either phone. The Gmail link is only a fallback for returns from before copies were kept.
-  if (isToReturn && isNameless(record) && record.emailCopyFileId) { /* already with the main buttons */ }
-  else if (record.emailCopyFileId) moreActions.push(button("open-email", "Open the return email"));
-  else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) moreActions.push(link(record.sourceEmailUrl, "Open the return email in Gmail"));
+  // The email holds the label to print, or says how to pack it, so then it isn't a rare action.
+  const emailActions = isToReturn && (needsPrintedLabel(record) || !packingGroupOf(record).value || isNameless(record)) ? actions : moreActions;
+  if (record.emailCopyFileId) emailActions.push(button("open-email", "Open the return email"));
+  else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) emailActions.push(link(record.sourceEmailUrl, "Open the return email in Gmail"));
   moreActions.push(applicationState.isConfirmingDelete
     ? '<div class="app-notice app-notice--fault"><p>Delete "' + escapeHtml(record.itemName) + '" for everyone? This can\'t be undone.</p><span class="button-row"><button type="button" class="app-button app-button--fault" data-action="delete-yes">Delete</button>' + button("delete-no", "Cancel") + "</span></div>"
     : button("delete", "Delete"));
@@ -1403,6 +1481,7 @@ function renderDetail() {
 
   const facts = [
     ["Take it to", isToReturn ? placeOfRecord(record) : ""],
+    ["Packing", isToReturn ? packingGroupOf(record).title : ""],
     ["Bring", isToReturn ? (record.bringItems || []).join(", ") : ""],
     ["Bought from", record.storeName],
     ["Whose", ownerOf(record) ? (ownerOf(record) === applicationState.personName ? "Yours" : ownerOf(record) + "'s") : ""],
@@ -1561,7 +1640,8 @@ function renderStoreCard() {
   const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
   const bring = (record.bringItems || []).map(item => item.charAt(0).toLowerCase() + item.slice(1)).join(", ");
   let codeHtml = storeSession.showOriginal && hasOriginal ? originalScreenshotHtml(record) : picture;
-  if (!codeHtml) codeHtml = '<p class="big-text words">No code saved. Give the cashier ' + escapeHtml(bring || "the item and receipt") + ".</p>" + (record.orderNumber ? "<p>Order number</p><p class=\"big-text\">" + escapeHtml(record.orderNumber) + "</p>" : "");
+  if (!codeHtml && needsPrintedLabel(record)) codeHtml = '<p class="big-text words">Hand over the packed box with its label on.</p>';
+  else if (!codeHtml) codeHtml = '<p class="big-text words">No code saved. Give the cashier ' + escapeHtml(bring || "the item and receipt") + ".</p>" + (record.orderNumber ? "<p>Order number</p><p class=\"big-text\">" + escapeHtml(record.orderNumber) + "</p>" : "");
   const total = storeSession.queueIds.length;
   const isLast = storeSession.position === total - 1;
   const isNameHidden = record.isSurprise && !storeSession.showsSurpriseName;

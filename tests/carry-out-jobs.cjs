@@ -51,21 +51,21 @@ function sampleReturns() {
   const toReturn = (id, itemName, owner, more) => ({ id, itemName, status: "toReturn", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: dateFromToday(42), codeFormat: "qr_code", codeText: "SAMPLE-" + id, bringItems: ["The item"], ownedBy: owner, addedBy: owner, createdAt: 1, ...more });
   const noCode = { codeFormat: "", codeText: "" };
   return [
-    toReturn("camera", "Instant camera film, twin pack", "Alex", { deadlineDate: dateFromToday(-34), refundAmount: "21" }),
-    toReturn("sealer", "Kitchen bag sealer", "Sam", { refundAmount: "131.44" }),
-    toReturn("cover", "Floor cord cover, self adhesive, extra long, brown", "Sam", { refundAmount: "18.31" }),
-    toReturn("mattress-1", "Double camping mattress, extra thick, forest green", "Sam", { refundAmount: "161.61" }),
-    toReturn("mattress-2", "Double camping mattress, extra thick, forest green", "Sam", { refundAmount: "161.61" }),
+    toReturn("camera", "Instant camera film, twin pack", "Alex", { packingNeeded: "boxAndLabel", ...noCode, deadlineDate: dateFromToday(-34), refundAmount: "21" }),
+    toReturn("sealer", "Kitchen bag sealer", "Sam", { packingNeeded: "box", refundAmount: "131.44" }),
+    toReturn("cover", "Floor cord cover, self adhesive, extra long, brown", "Sam", { packingNeeded: "none", refundAmount: "18.31" }),
+    toReturn("mattress-1", "Double camping mattress, extra thick, forest green", "Sam", { packingNeeded: "box", refundAmount: "161.61" }),
+    toReturn("mattress-2", "Double camping mattress, extra thick, forest green", "Sam", { packingNeeded: "box", refundAmount: "161.61" }),
     toReturn("motor", "Motor controller", "Sam"),
-    toReturn("game", "Board game", "Sam", { isSurprise: true }),
-    toReturn("blower", "Mini air blower", "Alex", { refundAmount: "34.90" }),
-    toReturn("nameless-1", "Return from Amazon (check the email)", "Alex", { refundAmount: "75.62" }),
-    toReturn("nameless-2", "Return from Amazon (check the email)", "Alex", { refundAmount: "102.26" }),
-    toReturn("shorts", "Running shorts", "Alex", { refundAmount: "27.91" }),
-    toReturn("sheets", "Queen sheet set", "Alex", { refundAmount: "37.70" }),
-    toReturn("comforter", "Fleece comforter", "Alex", { dropOffPlace: "FedEx", deadlineDate: dateFromToday(-30), ...noCode }),
-    toReturn("pad", "Sleeping pad", "Sam", { dropOffPlace: "FedEx", storeName: "Walmart", deadlineDate: dateFromToday(13), refundAmount: "129.29" }),
-    toReturn("charger", "Return from Racing Parts (check the email)", "Sam", { dropOffPlace: "", storeName: "Racing Parts", deadlineDate: dateFromToday(18), ...noCode }),
+    toReturn("game", "Board game", "Sam", { packingNeeded: "none", isSurprise: true }),
+    toReturn("blower", "Mini air blower", "Alex", { packingNeeded: "boxAndLabel", ...noCode, refundAmount: "34.90" }),
+    toReturn("nameless-1", "Return from Amazon (check the email)", "Alex", { packingNeeded: "none", refundAmount: "75.62" }),
+    toReturn("nameless-2", "Return from Amazon (check the email)", "Alex", { packingNeeded: "none", refundAmount: "102.26" }),
+    toReturn("shorts", "Running shorts", "Alex", { packingNeeded: "none", refundAmount: "27.91" }),
+    toReturn("sheets", "Queen sheet set", "Alex", { packingNeeded: "none", refundAmount: "37.70" }),
+    toReturn("comforter", "Fleece comforter", "Alex", { packingNeeded: "none", dropOffPlace: "FedEx", deadlineDate: dateFromToday(-30), ...noCode }),
+    toReturn("pad", "Sleeping pad", "Sam", { packingNeeded: "box", dropOffPlace: "FedEx", storeName: "Walmart", deadlineDate: dateFromToday(13), refundAmount: "129.29" }),
+    toReturn("charger", "Return from Racing Parts (check the email)", "Sam", { packingNeeded: "boxAndLabel", dropOffPlace: "", storeName: "Racing Parts", deadlineDate: dateFromToday(18), ...noCode }),
     toReturn("lamp", "Table lamp", "Sam", { storeName: "Target", dropOffPlace: "Same store", status: "returned", returnedOn: dateFromToday(-14), refundAmount: "34.99" })
   ];
 }
@@ -153,8 +153,8 @@ async function checkMainButton(app) {
   if (problem) throw new Error(problem);
 }
 /** The code and the button that marks it are both on screen, so scanning a pile never needs a scroll. */
-async function checkCounter(app) {
-  await codeIsShowing(app);
+async function checkCounter(app, hasNoCode) {
+  if (!hasNoCode) await codeIsShowing(app);
   const fits = await app.page.evaluate(() => {
     const code = document.querySelector("#store-content .code-panel").getBoundingClientRect(), button = document.querySelector("#store-done-button").getBoundingClientRect();
     return code.top >= 0 && code.bottom <= button.top && button.bottom <= window.innerHeight;
@@ -171,7 +171,11 @@ const carryOut = {
   },
   async "mark-returned"(app) {
     await app.tap(showCodes);
-    for (let count = 0; count < UPS_COUNT; count++) { await checkCounter(app); await checkScreen(app); await app.tap("#store-done-button"); }
+    for (let count = 0; count < UPS_COUNT; count++) {
+      await checkCounter(app, count >= UPS_COUNT - 2);          // the two with a printed label come last and have no code
+      await checkScreen(app);
+      await app.tap("#store-done-button");
+    }
     await app.waitForTitle("All " + UPS_COUNT + " handed over");
     await checkScreen(app);
     await app.tap("text=Done");
@@ -187,8 +191,8 @@ const carryOut = {
   async "share-the-run"(app) {
     ["sheets", "shorts", "camera"].forEach(id => { app.find(id).assignedTo = "Alex"; });
     await app.refresh();
-    await app.page.locator("text=Alex is taking these").waitFor();
-    await app.page.locator(showCodes, { hasText: "Show all " + (UPS_COUNT - 3) + " codes" }).waitFor();
+    await app.page.locator("text=Alex is taking it >> nth=0").waitFor();
+    await app.page.locator(showCodes, { hasText: "all " + (UPS_COUNT - 3) }).waitFor();
   },
   async "other-store"(app) {
     await app.tap("[data-pick-place=FedEx]");
@@ -202,11 +206,37 @@ const carryOut = {
     await app.tap(showCodes);
     const first = await app.title();
     await app.tap("#store-done-button");
-    await savedStatus(app, "camera", "returned");
+    await savedStatus(app, "cover", "returned");
     app.taps = 0;
     await app.tap("text=Undo last");
     await app.waitForTitle(first);
-    await savedStatus(app, "camera", "toReturn");
+    await savedStatus(app, "cover", "toReturn");
+  },
+  async "see-packing"(app) {
+    const groupOf = async (person, name) => {
+      const group = app.page.locator('.person[aria-label="' + person + '"] .ui-group', { hasText: name });
+      return await group.count() ? group.locator(".ui-group__head .app-heading").textContent() : "nowhere";
+    };
+    const expected = [["Yours", "Floor cord cover", "Just drop off"], ["Yours", "Kitchen bag sealer", "Needs a box"], ["Yours", "Motor controller", "Packing not known"],
+      ["Alex's", "Running shorts", "Just drop off"], ["Alex's", "Mini air blower", "Needs a box and a label"], ["Yours", "Running shorts", "nowhere"]];
+    for (const [person, name, title] of expected) { const found = await groupOf(person, name); if (found !== title) throw new Error(name + " under " + person + ": " + found); }
+    if (await app.title() !== "15 to return") throw new Error("the main number says " + await app.title());
+    if ((await app.page.locator(".pile-row", { hasText: "Mini air blower" }).innerText()).includes("Add code")) throw new Error("a return with a printed label is asked for a code");
+  },
+  async "take-group"(app) {
+    for (const person of ["Yours", "Alex's"]) await app.tap('.person[aria-label="' + person + '"] .ui-group--1 ' + (person === "Yours" ? '.tick:has([data-tick=cover])' : ".ui-group__head .tick"));
+    await app.tap(showCodes);
+    await checkCounter(app);
+    if (await app.page.locator(".top-bar__where >> visible=true").textContent() !== "1 of 5") throw new Error("not just the ones to drop off");
+  },
+  async "say-packing"(app) {
+    await app.tap("[data-open-return=motor]");
+    await checkScreen(app);
+    await app.tap("text=Say how to pack it");
+    await checkScreen(app);
+    await app.tap("#packing-chips >> text=Box and label");
+    await app.tap("text=Save changes");
+    await app.waitFor("the packing is saved", () => app.find("motor").packingNeeded === "boxAndLabel");
   },
   async "undo"(app) {
     await app.tap(showCodes);
@@ -216,8 +246,8 @@ const carryOut = {
     await checkScreen(app);
     await app.tap("text=Done");
     app.taps = 0;
-    await app.tap("[data-undo-returned=camera]");
-    await savedStatus(app, "camera", "toReturn");
+    await app.tap("[data-undo-returned=cover]");
+    await savedStatus(app, "cover", "toReturn");
   },
   async "late"(app) {
     await app.tap("[data-open-return=camera]");
@@ -234,11 +264,12 @@ const carryOut = {
     await checkScreen(app);
     await app.tap("text=Next");
     await checkScreen(app);
+    await app.tap("#packing-chips >> text=Needs a box");
     await app.tap("text=Next");
     await checkScreen(app);
     await app.tap("text=Save return");
     await app.page.locator("#pile >> text=Blue mug").waitFor();
-    await app.waitFor("saved", () => app.sheet.returns.some(record => record.itemName === "Blue mug" && record.dropOffPlace === "Same store"));
+    await app.waitFor("saved", () => app.sheet.returns.some(record => record.itemName === "Blue mug" && record.dropOffPlace === "Same store" && record.packingNeeded === "box"));
   },
   async "add-code"(app) {
     await app.page.locator("[data-pick-place=FedEx]").click();   // finding the pile is the "other-store" job
@@ -305,13 +336,13 @@ const carryOut = {
     await app.tap("#store-done-button");
     await app.tap("#store-exit-button");
     await app.waitForTitle("2 of " + UPS_COUNT + " handed over");
-    if (app.find("camera").status !== "toReturn") throw new Error("saved without a signal");
+    if (app.find("cover").status !== "toReturn") throw new Error("saved without a signal");
     // Closing the app doesn't lose them.
     await app.page.reload();
     await app.page.waitForSelector("#pile .app-row");
     app.sheet.hasSignal = true;
     await app.refresh();
-    await savedStatus(app, "camera", "returned");
+    await savedStatus(app, "cover", "returned");
     await app.waitFor("both caught up", () => app.sheet.returns.filter(record => record.status === "returned").length === 3);
     await app.page.locator("#sync-problem").waitFor({ state: "hidden" });
   }
@@ -330,7 +361,7 @@ async function checkListSizes(browser, address) {
         await checkScreen(app);
         await checkMainButton(app);
         const rows = await app.page.locator("#pile .pile-row").evaluateAll((all, menuHeight) => all.filter(row => row.getBoundingClientRect().bottom <= window.innerHeight - menuHeight - 72).length, app.menuHeight);
-        const wanted = Math.min(screenName === "smallPhone" ? 4 : 7, await app.page.locator("#pile .pile-row").count());
+        const wanted = Math.min({ phone: 4, smallPhone: 2, computer: 6 }[screenName], await app.page.locator("#pile .pile-row").count());
         if (rows < wanted) problem = "only " + rows + " returns fit on the first screen";
       } catch (error) { problem = error.message.split("\n")[0]; }
       if (problem) failures += 1;

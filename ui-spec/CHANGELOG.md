@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.7.0 — 2026-12-21
+- New component `.ui-group`: a grouped list shows its levels with colour and indentation (P-0001, from Return Center). Three group colours (`.ui-group--1` to `--3`) and a neutral one. New rule C8; C5 and C6 allow it.
+- Teal, amber and red keep their meanings and are never group colours.
+- The components reference shows a grouped list.
+
 ## 3.6.0 — 2026-12-21
 - New: rules for apps people use, in `spec/APPS.md`. The job comes first, buttons look like buttons, one menu with words, everything else is put away, and no screen is done until its jobs have been carried out. Dashboards keep `RULES.md` alone.
 - New stylesheet `dist/apps.css` with the app menu, buttons, choices, rows, folds and notices, and a reference page `reference/app-components.html`.

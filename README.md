@@ -37,7 +37,7 @@ A shared list of things to send back, for two Android phones. Snap or share the 
 
 ## The Returns tab
 
-One column per field. Dates are `YYYY-MM-DD`, lists are separated by ` | `, `status` is one of `toReturn`, `returned`, `refunded`, `kept`. You can edit rows by hand; the phones pick up changes within 30 seconds.
+One column per field. Dates are `YYYY-MM-DD`, lists are separated by ` | `, `status` is one of `toReturn`, `returned`, `refunded`, `kept`. `packingNeeded` is `none` (just drop off), `box`, `boxAndLabel`, or blank when the store's email doesn't say. You can edit rows by hand; the phones pick up changes within 30 seconds.
 
 ## Setup
 

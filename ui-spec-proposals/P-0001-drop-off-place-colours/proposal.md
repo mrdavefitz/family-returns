@@ -4,10 +4,10 @@ title: Colour marks for drop-off places in a list
 app: return-center
 spec_version: 3.0.0
 date: 2026-12-08
-status: submitted
+status: approved
 kind: rule-change
 rules_affected: C5, C6
-decision:
+decision: in 3.7.0 (Dave approved 2026-12-21)
 ---
 
 # P-0001 · Colour marks for drop-off places in a list

@@ -127,6 +127,11 @@
       <div class="app-choices" id="drop-off-chips"></div>
       <input type="text" class="app-input" id="drop-off-other-input" placeholder="Where to drop it off" aria-label="Where to drop it off" hidden>
     </div>
+    <div class="stack" data-step="where packing">
+      <h2 class="app-heading" data-step="where">Does it need a box?</h2>
+      <div class="app-choices" id="packing-chips"></div>
+      <p id="packing-hint"></p>
+    </div>
     <div class="stack" data-step="when">
       <div class="app-choices" id="deadline-chips"></div>
       <div><label class="app-label" for="deadline-date-input">Or pick the date</label>
@@ -177,6 +182,12 @@
   <p id="email-status">Opening the email</p>
   <iframe id="email-frame" class="email-frame" title="The return email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
 </div></section>
+
+<!-- Surprises: your own gift returns, kept off the main list. -->
+<section class="sheet" id="surprises-sheet" hidden aria-label="Surprises">
+  <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
+  <div class="page"><h1 class="app-title">Surprises</h1><p id="surprises-text"></p><div class="stack" id="surprises-list"></div></div>
+</section>
 
 <!-- At the counter: one code at a time, nothing else on screen. -->
 <section class="sheet sheet--focus" id="store-sheet" hidden aria-label="At the counter"><div id="store-content"></div></section>

@@ -1,6 +1,6 @@
 {
   "app": "return-center",
-  "note": "What people open this app to do, most frequent first. maxTaps counts every tap from the open app to the result; The sample list in tests/carry-out-jobs.cjs has the size and shape of a real one, and that file carries each one out on a phone and a computer, in day and night, on every change.",
+  "note": "What people open this app to do, most frequent first. maxTaps counts every tap from the open app to the result. The sample list in tests/carry-out-jobs.cjs has the size and shape of a real one, and that file carries each one out on a phone and a computer, in day and night, on every change.",
   "jobs": [
     { "id": "hand-over", "name": "Show the codes for a whole pile at the counter", "result": "The first code is on screen, big enough to scan", "maxTaps": 1 },
     { "id": "mark-returned", "name": "Hand over a whole pile, one code after another", "result": "Every return in it waits for its refund and the next store is on screen", "maxTaps": 14 },
@@ -13,6 +13,9 @@
     { "id": "add-return", "name": "Add a return", "result": "It is on the list for everyone", "maxTaps": 7 },
     { "id": "add-code", "name": "Add a code to a return that has none", "result": "The code is saved with the return", "maxTaps": 3 },
     { "id": "add-store", "name": "Say where a return goes back", "result": "It is in that store's pile", "maxTaps": 4 },
+    { "id": "see-packing", "name": "See what can just be dropped off and what needs a box or a label", "result": "Every return is under how it has to be packed", "maxTaps": 0 },
+    { "id": "say-packing", "name": "Say how a return has to be packed", "result": "It moves to that group for everyone", "maxTaps": 4 },
+    { "id": "take-group", "name": "Take everything that can just be dropped off", "result": "Only those codes are shown at the counter", "maxTaps": 3 },
     { "id": "refund", "name": "Say a refund arrived", "result": "The return is finished", "maxTaps": 2 },
     { "id": "edit", "name": "Change a return", "result": "The change is saved for everyone", "maxTaps": 5 },
     { "id": "keep", "name": "Decide to keep something", "result": "It is off the list", "maxTaps": 3 },
