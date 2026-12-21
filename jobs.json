@@ -4,7 +4,9 @@
   "jobs": [
     { "id": "hand-over", "name": "Hand a return over at the counter", "result": "The code is on screen, big enough to scan", "maxTaps": 2 },
     { "id": "mark-returned", "name": "Mark a return as handed over", "result": "It waits for its refund and the next return is on screen", "maxTaps": 3 },
+    { "id": "see-packing", "name": "See what can just be dropped off and what needs a box or a label", "result": "Every return is under how it has to be packed", "maxTaps": 0 },
     { "id": "add-return", "name": "Add a return", "result": "It is on the list for everyone", "maxTaps": 7 },
+    { "id": "say-packing", "name": "Say how a return has to be packed", "result": "It moves to that group for everyone", "maxTaps": 4 },
     { "id": "undo", "name": "Undo a wrong scan", "result": "The return is back on the list", "maxTaps": 1 },
     { "id": "add-code", "name": "Add a code to a return that has none", "result": "The code is saved with the return", "maxTaps": 4 },
     { "id": "refund", "name": "Say a refund arrived", "result": "The return is finished", "maxTaps": 2 },

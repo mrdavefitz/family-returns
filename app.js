@@ -358,11 +358,11 @@ async function detectCode(image) {
    ========================================================================= */
 function exampleReturns() {
   return [
-    { id: "example-1", itemName: "Rain jacket, size M", storeName: "Amazon", dropOffPlace: "Whole Foods", deadlineDate: addDaysToToday(2), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-AMZN-RETURN-7Q4K2", bringItems: ["The item"], orderNumber: "112-0000000-0000001", refundAmount: "49.99", createdAt: Date.now() - 4e8 },
-    { id: "example-2", itemName: "Kids snow boots", storeName: "Kohl's", dropOffPlace: "Same store", deadlineDate: addDaysToToday(12), status: STATUS.toReturn, bringItems: ["The item", "Receipt", "Card used to pay"], refundAmount: "38", createdAt: Date.now() - 3e8 },
-    { id: "example-3", itemName: "Phone tripod", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: addDaysToToday(20), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-AMZN-RETURN-9X1B8", bringItems: ["The item"], refundAmount: "22.50", createdAt: Date.now() - 2e8 },
-    { id: "example-4", itemName: "Table lamp", storeName: "Target", dropOffPlace: "Same store", deadlineDate: addDaysToToday(-6), status: STATUS.returned, returnedOn: addDaysToToday(-14), bringItems: ["The item", "Original box"], refundAmount: "34.99", createdAt: Date.now() - 9e8 },
-    { id: "example-5", itemName: "Desk chair", storeName: "Costco", dropOffPlace: "Same store", deadlineDate: addDaysToToday(-20), status: STATUS.refunded, returnedOn: addDaysToToday(-25), refundedOn: addDaysToToday(-22), refundAmount: "149.99", createdAt: Date.now() - 2e9 }
+    { id: "example-1", packingNeeded: "none", itemName: "Rain jacket, size M", storeName: "Amazon", dropOffPlace: "Whole Foods", deadlineDate: addDaysToToday(2), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-AMZN-RETURN-7Q4K2", bringItems: ["The item"], orderNumber: "112-0000000-0000001", refundAmount: "49.99", createdAt: Date.now() - 4e8 },
+    { id: "example-2", packingNeeded: "none", itemName: "Kids snow boots", storeName: "Kohl's", dropOffPlace: "Same store", deadlineDate: addDaysToToday(12), status: STATUS.toReturn, bringItems: ["The item", "Receipt", "Card used to pay"], refundAmount: "38", createdAt: Date.now() - 3e8 },
+    { id: "example-3", packingNeeded: "box", itemName: "Phone tripod", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: addDaysToToday(20), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-AMZN-RETURN-9X1B8", bringItems: ["The item"], refundAmount: "22.50", createdAt: Date.now() - 2e8 },
+    { id: "example-4", packingNeeded: "none", itemName: "Table lamp", storeName: "Target", dropOffPlace: "Same store", deadlineDate: addDaysToToday(-6), status: STATUS.returned, returnedOn: addDaysToToday(-14), bringItems: ["The item", "Original box"], refundAmount: "34.99", createdAt: Date.now() - 9e8 },
+    { id: "example-5", packingNeeded: "none", itemName: "Desk chair", storeName: "Costco", dropOffPlace: "Same store", deadlineDate: addDaysToToday(-20), status: STATUS.refunded, returnedOn: addDaysToToday(-25), refundedOn: addDaysToToday(-22), refundAmount: "149.99", createdAt: Date.now() - 2e9 }
   ];
 }
 function startExamples() {
@@ -405,7 +405,11 @@ function isRefundLate(record) {
    Icons, drawn inline so they work offline
    ========================================================================= */
 const ICONS = {
-  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>'
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>',
+  dropOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 12h15M13 6l6 6-6 6"/></svg>',
+  box: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Zm0 0L12 12l9-4.5M12 12v9"/></svg>',
+  label: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 4h16v16H4zM8 8h8M8 11.5h5M8 15v1.5M11 15v1.5M13.5 15v1.5M16 15v1.5"/></svg>',
+  unknown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 18h.01"/></svg>'
 };
 
 /* =========================================================================
@@ -427,6 +431,25 @@ function isLate(record) {
   return record.status === STATUS.toReturn && days !== null && days < 0;
 }
 function plural(count, singular, pluralWord) { return count + " " + (count === 1 ? singular : (pluralWord || singular + "s")); }
+
+/* =========================================================================
+   How a return has to be packed: the first thing the list is split by
+   ========================================================================= */
+/**
+ * Easiest first. For returns that came from an email the answer is read from the email (packingNeededFrom in
+ * apps-script/Code.gs); anyone can set or correct it in Add and Edit. Blank means nobody has said, and it is never guessed.
+ */
+const PACKING_GROUPS = [
+  { value: "none", colourClass: "ui-group--1", icon: "dropOff", title: "Just drop off", choice: "Just drop it off", hint: "No box, no label. Take it as it is." },
+  { value: "box", colourClass: "ui-group--2", icon: "box", title: "Needs a box", choice: "Needs a box", hint: "Pack it before you go. The store prints the label from the code." },
+  { value: "boxAndLabel", colourClass: "ui-group--3", icon: "label", title: "Needs a box and a label", choice: "Box and label", hint: "Pack it, print the label and stick it on before you go." },
+  { value: "", colourClass: "", icon: "unknown", title: "Packing not known", choice: "Not sure", hint: "Open it and say how it has to be packed." }
+];
+function packingGroupOf(record) {
+  return PACKING_GROUPS.find(group => group.value === (record.packingNeeded || "")) || PACKING_GROUPS[PACKING_GROUPS.length - 1];
+}
+/** A printed label does the job of the code, so these are never asked for one. */
+function needsPrintedLabel(record) { return record.packingNeeded === "boxAndLabel"; }
 
 /* =========================================================================
    Words for one return
@@ -453,7 +476,7 @@ function fromText(record, isUnderPersonHeading) {
   if (record.assignedTo) parts.push(record.assignedTo === applicationState.personName ? "you're taking it" : record.assignedTo + " is taking it");
   const text = parts.join(", ");
   const sentence = text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
-  if (hasCode(record)) return sentence;
+  if (hasCode(record) || needsPrintedLabel(record)) return sentence;
   return sentence ? sentence + ". No code yet" : "No code yet";
 }
 /** "Dec 7, 14 days ago". */
@@ -510,7 +533,7 @@ function renderNextTrip(trip, isLoading) {
   const place = placeOfRecord(trip[0]);
   const isPlaceMissing = !trip[0].dropOffPlace;
   const withCode = trip.filter(hasCode);
-  const withoutCode = trip.filter(record => !hasCode(record));
+  const withoutCode = trip.filter(record => !hasCode(record) && !needsPrintedLabel(record));
   title.textContent = "Next: " + (isPlaceMissing ? trip[0].itemName : place);
   let buttonsHtml = "";
   if (isPlaceMissing) {
@@ -519,21 +542,47 @@ function renderNextTrip(trip, isLoading) {
     const addCodeButton = (record, isNext) => '<button type="button" class="app-button' + (isNext ? " app-button--next" : "") + '" data-edit-step="picture" data-return-id="' + escapeHtml(record.id) + '">Add the code' + (trip.length > 1 ? " for " + escapeHtml(record.itemName) : "") + "</button>";
     if (withCode.length) buttonsHtml = '<button type="button" class="app-button app-button--next" ' + showCodesAttributes(trip, place) + ">" + codesLabel(withCode.length) + " at the counter</button>";
     buttonsHtml += withoutCode.map((record, index) => addCodeButton(record, !withCode.length && index === 0)).join("");
-    if (!withCode.length) buttonsHtml += '<button type="button" class="app-button" ' + showCodesAttributes(trip, place) + ">Go without a code</button>";
+    if (!withCode.length && withoutCode.length) buttonsHtml += '<button type="button" class="app-button" ' + showCodesAttributes(trip, place) + ">Go without a code</button>";
+    if (!withCode.length && !withoutCode.length) buttonsHtml = '<button type="button" class="app-button app-button--next" ' + showCodesAttributes(trip, place) + ">Hand over at the counter</button>";
   }
-  setHtml(card, '<div class="ui-card trips">' + trip.map(record => returnRowHtml(record, false)).join("") + '<div class="next-buttons">' + buttonsHtml + "</div></div>");
+  buttonsHtml = '<div class="next-buttons">' + buttonsHtml + "</div>";
+  if (trip.length === 1) {
+    setHtml(card, '<div class="next-single">' + packingGroupHtml(packingGroupOf(trip[0]), "h2", '<div class="ui-group__section">' + returnRowHtml(trip[0], false) + buttonsHtml + "</div>") + "</div>");
+    return;
+  }
+  // The button comes before the list, so a long trip can't push it off the first screen.
+  const soonest = trip[0];
+  setHtml(card, '<div class="stack"><div class="ui-card trips"><div class="next-summary"><p><b>' + escapeHtml(trip.length + " returns") + "</b>: " + escapeHtml(packingCountsText(trip)) + '.</p><p class="' + returnByClass(soonest) + '">' +
+    escapeHtml((soonest.itemName || "Unnamed item") + (isLate(soonest) ? " is " : ": ") + returnByText(soonest)) + "</p></div>" + buttonsHtml + "</div>" +
+    packingGroupsHtml(trip, "h2", records => '<div class="ui-group__section">' + records.map(record => returnRowHtml(record, false)).join("") + "</div>") + "</div>");
+}
+/** "5 just drop off, 4 need a box, 2 need a box and a label". */
+function packingCountsText(records) {
+  const words = { none: ["just drop off", "just drop off"], box: ["needs a box", "need a box"], boxAndLabel: ["needs a box and a label", "need a box and a label"], "": ["with packing not known", "with packing not known"] };
+  return PACKING_GROUPS.map(group => [group, records.filter(record => packingGroupOf(record) === group).length]).filter(([, count]) => count)
+    .map(([group, count]) => count + " " + words[group.value][count === 1 ? 0 : 1]).join(", ");
 }
 
-/** Everything after the next trip: one card for each person, split by where it goes back. */
+/** One packing group in its own colour. What belongs to it is set in from its edge. */
+function packingGroupHtml(group, headingTag, insideHtml) {
+  return '<div class="ui-card ui-group ' + group.colourClass + '"><div class="ui-group__head"><span class="ui-icon">' + ICONS[group.icon] + "</span><div><" + headingTag + ' class="app-heading">' + escapeHtml(group.title) + "</" + headingTag + ">" +
+    '<p class="packing-hint">' + escapeHtml(group.hint) + "</p></div></div>" + insideHtml + "</div>";
+}
+function packingGroupsHtml(records, headingTag, insideHtmlFor) {
+  return PACKING_GROUPS.map(group => {
+    const inGroup = records.filter(record => packingGroupOf(record) === group);
+    return inGroup.length ? packingGroupHtml(group, headingTag, insideHtmlFor(inGroup)) : "";
+  }).join("");
+}
+/** One person's returns: a card for each kind of packing, split inside by where it goes back. */
 function tripsHtml(records) {
-  const places = [...new Set(records.map(placeOfRecord))];
-  return '<div class="ui-card trips">' + places.map(place => {
-    const trip = records.filter(record => placeOfRecord(record) === place);
+  return packingGroupsHtml(records, "h4", inGroup => [...new Set(inGroup.map(placeOfRecord))].map(place => {
+    const trip = inGroup.filter(record => placeOfRecord(record) === place);
     const withCode = trip.filter(hasCode);
-    return '<section class="trip"><div class="trip__head"><h3>' + escapeHtml(place) + "</h3>" +
+    return '<section class="ui-group__section trip"><div class="ui-group__heading trip__head"><h5>' + escapeHtml(place) + "</h5>" +
       (withCode.length ? '<button type="button" class="app-button" ' + showCodesAttributes(trip, place) + ">" + codesLabel(withCode.length) + "</button>" : "") + "</div>" +
       trip.map(record => returnRowHtml(record, true)).join("") + "</section>";
-  }).join("") + "</div>";
+  }).join(""));
 }
 
 function renderReturnPlace() {
@@ -848,12 +897,12 @@ elementById("person-save-button").addEventListener("click", () => {
 
 /* =========================================================================
    Add and edit
-   Adding asks one thing per screen: the code, what it is, where it goes back, by when. Editing shows every
+   Adding asks one thing per screen: the code, what it is, where it goes back (and whether it needs a box), by when. Editing shows every
    answer as a row, and a row opens its one screen. "kind" on each open screen says which it is:
    "add" (one of the four), "all" (every answer), "one" (a single answer, back to all), "only" (a single answer, then save).
    ========================================================================= */
 const ADD_STEPS = ["picture", "what", "where", "when"];
-const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", when: "Return it by when?", trip: "Taking it back", order: "Order, refund and notes" };
+const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", packing: "Does it need a box?", when: "Return it by when?", trip: "Taking it back", order: "Order, refund and notes" };
 
 function chipRowHtml(choices, selectedValues, groupName) {
   return choices.map(choice => '<button type="button" data-chip-group="' + groupName + '" data-value="' + escapeHtml(choice.value) + '" aria-pressed="' + (selectedValues.includes(choice.value) ? "true" : "false") + '">' + escapeHtml(choice.label) + "</button>").join("");
@@ -869,7 +918,7 @@ function openAddSheet(existingRecord, onlyStep) {
   applicationState.draft = isEditing ? { ...existingRecord, bringItems: [...(existingRecord.bringItems || [])] } : {
     id: newRecordId(), itemName: "", storeName: "", dropOffPlace: "", deadlineDate: addDaysToToday(30), deadlineIsEstimate: true,
     bringItems: ["The item"], assignedTo: "", orderNumber: "", refundAmount: "", notes: "", status: STATUS.toReturn,
-    ownedBy: applicationState.personName, isSurprise: false,
+    ownedBy: applicationState.personName, isSurprise: false, packingNeeded: "",
     codeFormat: "", codeText: "", codeImageFileId: "", codeCropFileId: ""
   };
   const draft = applicationState.draft;
@@ -914,7 +963,7 @@ function renderAddStep() {
   const screen = currentAddScreen();
   const draft = applicationState.draft;
   if (!screen || !draft) return;
-  document.querySelectorAll("#add-form [data-step]").forEach(block => { block.hidden = block.dataset.step !== screen.step; });
+  document.querySelectorAll("#add-form [data-step]").forEach(block => { block.hidden = !block.dataset.step.split(" ").includes(screen.step); });
   const stepNumber = ADD_STEPS.indexOf(screen.step);
   const isLastStep = stepNumber === ADD_STEPS.length - 1;
   elementById("add-sheet-title").textContent = screen.step === "all" ? (draft.isEditing ? "Edit return" : "Check and save") : screen.kind === "only" && screen.step === "picture" ? "Add the code" : STEP_TITLES[screen.step];
@@ -946,10 +995,11 @@ function renderAddButton() {
 function renderAnswers() {
   const draft = applicationState.draft;
   const rows = [
-    ["Return code", draftHasPicture(draft) ? "Added" : "No code yet", "picture"],
+    ["Return code", draftHasPicture(draft) ? "Added" : needsPrintedLabel(draft) ? "Not needed, it has a printed label" : "No code yet", "picture"],
     ["Item", draft.itemName || "Not filled in", "what"],
     ["Bought from", draft.storeName || "Not filled in", "what"],
     ["Goes back to", draft.dropOffPlace ? placeOfRecord(draft) : "Not filled in", "where"],
+    ["Packing", packingGroupOf(draft).title, "packing"],
     ["Return by", draft.deadlineDate ? friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? " (a guess)" : "") : "Not filled in", "when"],
     ["Whose", [draft.ownedBy ? (draft.ownedBy === applicationState.personName ? "Yours" : draft.ownedBy + "'s") : "Not filled in", draft.isSurprise ? "a surprise" : ""].filter(Boolean).join(", "), "when"],
     ["Take with you", (draft.bringItems || []).join(", ") || "Nothing picked", "trip"],
@@ -994,6 +1044,9 @@ function renderDraftChips() {
     ? "Return by " + friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? ". That's a guess, so change it if the store gives a date." : ".")
     : "Pick a date so you both get reminded.";
 
+  setHtml(elementById("packing-chips"), chipRowHtml(PACKING_GROUPS.map(group => ({ label: group.choice, value: group.value })), [packingGroupOf(draft).value], "packing"));
+  elementById("packing-hint").textContent = draft.packingNeeded ? packingGroupOf(draft).hint : "The store's email or app says which. You can set it later.";
+
   setHtml(elementById("bring-chips"), chipRowHtml(BRING_CHOICES.map(name => ({ label: name, value: name })), draft.bringItems || [], "bring"));
 
   const people = knownPeople();
@@ -1027,6 +1080,8 @@ elementById("add-form").addEventListener("click", event => {
   } else if (group === "place") {
     draft.placeOtherSelected = value === "__other";
     draft.dropOffPlace = value === "__other" ? elementById("drop-off-other-input").value.trim() : value;
+  } else if (group === "packing") {
+    draft.packingNeeded = value;
   } else if (group === "deadline") {
     draft.deadlineDate = addDaysToToday(Number(value));
     draft.deadlineIsEstimate = false;
@@ -1210,7 +1265,7 @@ const RETURN_FIELDS = [
   "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
-  "ownedBy", "isSurprise", "emailCopyFileId"
+  "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded"
 ];
 function cleanRecordForSaving(draft) {
   const record = {};
@@ -1272,7 +1327,8 @@ function renderDetail() {
   const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
   const picture = isToReturn ? codePictureHtml(record, "large") : "";
   const showsOriginal = applicationState.detailShowsOriginal && hasOriginal;
-  setHtml(elementById("detail-code"), picture ? '<div class="ui-card code-panel">' + (showsOriginal ? originalScreenshotHtml(record) : picture) + "</div>" : "");
+  setHtml(elementById("detail-code"), picture ? '<div class="ui-card code-panel">' + (showsOriginal ? originalScreenshotHtml(record) : picture) + "</div>"
+    : isToReturn && needsPrintedLabel(record) ? '<div class="ui-card"><p>This one needs a printed label. Print it from the store\'s email or app, stick it on the packed box, then hand it over.</p></div>' : "");
 
   // The next step is the one solid button; the rest are tinted. Rare actions are under More.
   const button = (action, label, isNext) => '<button type="button" class="app-button' + (isNext ? " app-button--next" : "") + '" data-action="' + action + '">' + label + "</button>";
@@ -1283,9 +1339,12 @@ function renderDetail() {
     if (picture) {
       actions.push(button("mark-returned", "Mark as returned", true));
       if (hasOriginal && record.codeText) actions.push(button("toggle-original", showsOriginal ? "Show the sharp code" : "Code won't scan? Show the picture"));
+    } else if (needsPrintedLabel(record)) {
+      actions.push(button("mark-returned", "Mark as returned", true));
     } else {
       actions.push(button("add-code", "Add the code", true), button("go-without-code", "Go without a code"), button("mark-returned", "Mark as returned"));
     }
+    if (!packingGroupOf(record).value) actions.push('<button type="button" class="app-button" data-edit-step="packing" data-return-id="' + escapeHtml(record.id) + '">Say how to pack it</button>');
     actions.push(button("edit", "Edit"));
     if (record.deadlineDate && !record.calendarEventId) moreActions.push(link(googleCalendarLink(record), "Add a reminder to Google Calendar"));
     moreActions.push(button("keep", "I'm keeping it"));
@@ -1295,8 +1354,10 @@ function renderDetail() {
     actions.push(button("reopen", "Put back on the list"), button("edit", "Edit"));
   }
   // The saved copy opens on either phone. The Gmail link is only a fallback for returns from before copies were kept.
-  if (record.emailCopyFileId) moreActions.push(button("open-email", "Open the return email"));
-  else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) moreActions.push(link(record.sourceEmailUrl, "Open the return email in Gmail"));
+  // The email holds the label to print, or says how to pack it, so then it isn't a rare action.
+  const emailActions = isToReturn && (needsPrintedLabel(record) || !packingGroupOf(record).value) ? actions : moreActions;
+  if (record.emailCopyFileId) emailActions.push(button("open-email", "Open the return email"));
+  else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) emailActions.push(link(record.sourceEmailUrl, "Open the return email in Gmail"));
   moreActions.push(applicationState.isConfirmingDelete
     ? '<div class="app-notice app-notice--fault"><p>Delete "' + escapeHtml(record.itemName) + '" for everyone? This can\'t be undone.</p><span class="button-row"><button type="button" class="app-button app-button--fault" data-action="delete-yes">Delete</button>' + button("delete-no", "Cancel") + "</span></div>"
     : button("delete", "Delete"));
@@ -1305,6 +1366,7 @@ function renderDetail() {
 
   const facts = [
     ["Take it to", isToReturn ? placeOfRecord(record) : ""],
+    ["Packing", isToReturn ? packingGroupOf(record).title : ""],
     ["Bring", isToReturn ? (record.bringItems || []).join(", ") : ""],
     ["Bought from", record.storeName],
     ["Whose", ownerOf(record) ? (ownerOf(record) === applicationState.personName ? "Yours" : ownerOf(record) + "'s") : ""],
@@ -1462,7 +1524,8 @@ function renderStoreCard() {
   const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
   const bring = (record.bringItems || []).map(item => item.charAt(0).toLowerCase() + item.slice(1)).join(", ");
   let codeHtml = storeSession.showOriginal && hasOriginal ? originalScreenshotHtml(record) : picture;
-  if (!codeHtml) codeHtml = record.orderNumber ? '<p>No code saved. Give the cashier this order number.</p><p class="big-text">' + escapeHtml(record.orderNumber) + "</p>"
+  if (!codeHtml && needsPrintedLabel(record)) codeHtml = '<p class="big-text words">Hand over the packed box with its label on.</p>';
+  else if (!codeHtml) codeHtml = record.orderNumber ? '<p>No code saved. Give the cashier this order number.</p><p class="big-text">' + escapeHtml(record.orderNumber) + "</p>"
     : '<p class="big-text words">No code saved. Give the cashier ' + escapeHtml(bring || "the item and receipt") + ".</p>";
   const total = storeSession.queueIds.length;
   content.innerHTML = topBarHtml(total > 1 ? (storeSession.position + 1) + " of " + total : "", "store-exit-button") +
