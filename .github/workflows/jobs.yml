@@ -1,0 +1,22 @@
+# Carries out every job in jobs.json on each change (ui-spec/spec/APPS.md, "Done means done").
+# Merging to main puts the app live, so a change that fails here must not be merged.
+name: jobs
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  carry-out:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install the test browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Carry out every job
+        run: node tests/carry-out-jobs.cjs

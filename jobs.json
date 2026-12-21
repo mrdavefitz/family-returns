@@ -1,0 +1,16 @@
+{
+  "app": "return-center",
+  "note": "What people open this app to do, most frequent first. maxTaps counts every tap from the open app to the result; tests/carry-out-jobs.cjs carries each one out on a phone and a computer, in day and night, on every change.",
+  "jobs": [
+    { "id": "hand-over", "name": "Hand a return over at the counter", "result": "The code is on screen, big enough to scan", "maxTaps": 2 },
+    { "id": "mark-returned", "name": "Mark a return as handed over", "result": "It waits for its refund and the next return is on screen", "maxTaps": 3 },
+    { "id": "add-return", "name": "Add a return", "result": "It is on the list for everyone", "maxTaps": 7 },
+    { "id": "undo", "name": "Undo a wrong scan", "result": "The return is back on the list", "maxTaps": 1 },
+    { "id": "add-code", "name": "Add a code to a return that has none", "result": "The code is saved with the return", "maxTaps": 4 },
+    { "id": "refund", "name": "Say a refund arrived", "result": "The return is finished", "maxTaps": 2 },
+    { "id": "edit", "name": "Change a return", "result": "The change is saved for everyone", "maxTaps": 6 },
+    { "id": "keep", "name": "Decide to keep something", "result": "It is off the list", "maxTaps": 3 },
+    { "id": "surprise", "name": "Look at a surprise", "result": "Its code is on screen, and its name was never on the main list", "maxTaps": 2 },
+    { "id": "no-signal", "name": "Show a code with no signal", "result": "The code is on screen and the app says the list isn't up to date", "maxTaps": 2 }
+  ]
+}
