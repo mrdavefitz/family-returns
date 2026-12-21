@@ -6,6 +6,8 @@
 
      First time (adopt):
        node <path-to-spec-clone>/tools/sync.mjs --init --app return-center
+     Put an app people use on the app rules too (spec/APPS.md), once:
+       node <path-to-spec-clone>/tools/sync.mjs --kind app
      Update to the newest released spec:
        node ui-spec/tools/sync.mjs
      Update to an exact version:
@@ -124,6 +126,9 @@ if (!existingLock && !initialising) { say("ui-spec: no ui-spec.lock.json here. A
 
 const appName = readOption("app") || (existingLock && existingLock.app);
 if (!appName) { say("ui-spec: --app <name> is required the first time."); process.exit(1); }
+// "app" follows spec/APPS.md as well as RULES.md; "dashboard" follows RULES.md alone. Remembered in the lock file.
+const appKind = readOption("kind") || (existingLock && existingLock.kind) || "dashboard";
+if (!["app", "dashboard"].includes(appKind)) { say("ui-spec: --kind is app or dashboard."); process.exit(1); }
 const source = readOption("source") || (existingLock && existingLock.source) || defaultSource;
 
 const released = listReleasedVersions(source);
@@ -145,7 +150,7 @@ const vendoredFolder = join(appRoot, "ui-spec");
 rmSync(vendoredFolder, { recursive: true, force: true });
 mkdirSync(join(vendoredFolder, "spec"), { recursive: true });
 for (const item of ["VERSION", "CHANGELOG.md"]) { if (existsSync(join(releaseFolder, item))) { cpSync(join(releaseFolder, item), join(vendoredFolder, item)); } }
-for (const item of ["RULES.md", "UI-UX-Standard.md", "exceptions.json", "images"]) { if (existsSync(join(releaseFolder, "spec", item))) { cpSync(join(releaseFolder, "spec", item), join(vendoredFolder, "spec", item), { recursive: true }); } }
+for (const item of ["RULES.md", "APPS.md", "UI-UX-Standard.md", "exceptions.json", "images"]) { if (existsSync(join(releaseFolder, "spec", item))) { cpSync(join(releaseFolder, "spec", item), join(vendoredFolder, "spec", item), { recursive: true }); } }
 for (const folder of ["dist", "tools", "reference"]) { cpSync(join(releaseFolder, folder), join(vendoredFolder, folder), { recursive: true }); }
 rmSync(join(vendoredFolder, "tools", "selftest.mjs"), { force: true });   // the self-test belongs to the spec repo only
 if (existsSync(join(releaseFolder, "proposals", "_template"))) { cpSync(join(releaseFolder, "proposals", "_template"), join(vendoredFolder, "proposal-template"), { recursive: true }); }
@@ -192,15 +197,17 @@ writeJson(settingsPath, settings);
 /* ---------- 4. the CLAUDE.md block ---------- */
 
 const claudePath = join(appRoot, "CLAUDE.md");
-const block = readFileSync(join(releaseFolder, "app-kit", "CLAUDE-block.md"), "utf8").trim();
+let block = readFileSync(join(releaseFolder, "app-kit", "CLAUDE-block.md"), "utf8").trim();
+const appBlockPath = join(releaseFolder, "app-kit", "CLAUDE-block-apps.md");
+if (appKind === "app" && existsSync(appBlockPath)) { block = block.replace("<!-- ui-spec:end -->", () => readFileSync(appBlockPath, "utf8").trim() + "\n<!-- ui-spec:end -->"); }
 let claudeText = existsSync(claudePath) ? readFileSync(claudePath, "utf8") : "# " + appName + "\n";
 const blockPattern = /<!-- ui-spec:start -->[\s\S]*?<!-- ui-spec:end -->/;
-claudeText = blockPattern.test(claudeText) ? claudeText.replace(blockPattern, block) : claudeText.trimEnd() + "\n\n" + block + "\n";
+claudeText = blockPattern.test(claudeText) ? claudeText.replace(blockPattern, () => block) : claudeText.trimEnd() + "\n\n" + block + "\n";
 writeFileSync(claudePath, claudeText);
 
 /* ---------- 5. lock file ---------- */
 
-writeJson(lockPath, { app: appName, source, version: targetVersion, syncedAt: new Date().toISOString() });
+writeJson(lockPath, { app: appName, kind: appKind, source, version: targetVersion, syncedAt: new Date().toISOString() });
 
 /* ---------- 6. report ---------- */
 

@@ -26,9 +26,10 @@ A shared list of things to send back, for two Android phones. Snap or share the 
 
 | File | What it does |
 | --- | --- |
-| `index.html` | The screens: list, add, details, in-store mode, settings |
+| `index.html` | The screens: To return, Add, Refunds, Settings, and what opens from them |
 | `app.js` | Everything the app does, with comments throughout |
-| `styles.css` | Flat colours, no gradients, outlines or motion |
+| `styles.css` | Layout only; colours, buttons and the menu come from `ui-spec/dist/` |
+| `jobs.json`, `tests/carry-out-jobs.cjs` | What people open the app to do, and the test that does each one on a phone and a computer |
 | `service-worker.js` | Offline copy of the app, and screenshots from Android's Share menu |
 | `manifest.webmanifest` | Install details, home-screen shortcuts, Share menu target |
 | `qrcode.js` | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 (MIT), redraws QR codes sharply |
