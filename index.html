@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=19">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=19">
-<link rel="stylesheet" href="styles.css?v=19">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=20">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=20">
+<link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body>
 
@@ -123,6 +123,11 @@
       <div class="app-choices" id="drop-off-chips"></div>
       <input type="text" class="app-input" id="drop-off-other-input" placeholder="Where to drop it off" aria-label="Where to drop it off" hidden>
     </div>
+    <div class="stack" data-step="where packing">
+      <h2 class="app-heading" data-step="where">Does it need a box?</h2>
+      <div class="app-choices" id="packing-chips"></div>
+      <p id="packing-hint"></p>
+    </div>
     <div class="stack" data-step="when">
       <div class="app-choices" id="deadline-chips"></div>
       <div><label class="app-label" for="deadline-date-input">Or pick the date</label>
@@ -185,7 +190,7 @@
 
 <div class="ui-toast toast" id="toast" hidden role="status"><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div>
 
-<script src="qrcode.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<script src="qrcode.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

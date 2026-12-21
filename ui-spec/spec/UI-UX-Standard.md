@@ -445,7 +445,7 @@ All colours are CSS custom properties in `standard.css`. Light is the default; `
 | `--fault-tint` / `--fault` / `--fault-deep` | `#ffd7d0` / `#e8282a` / `#8c0007` | `#431613` / `#ff655a` / `#ffb1a6` | Failures, drops, no data when data is expected |
 | `--healthy` | `#48a260` | `#6fc884` | The small healthy dot only. Healthy is never a filled pill. |
 
-### Data palette: inside charts only
+### Data palette: charts and list groups only
 
 | Token | Light | Night | Series |
 |---|---|---|---|
@@ -458,11 +458,24 @@ All colours are CSS custom properties in `standard.css`. Light is the default; `
 
 Rules:
 - A single-series chart uses ink. The data palette appears only when a chart has two or more series, and always with a legend.
-- Data colours never fill cards, tiles, icon tiles or text.
+- Data colours never fill cards, tiles, icon tiles or text, except as group colours in a grouped list.
+
+### Group colours: levels in a list (P-0001)
+
+| Class | Colour | |
+|---|---|---|
+| `.ui-group--1` | `--data-water` | First group |
+| `.ui-group--2` | `--data-grid` | Second group |
+| `.ui-group--3` | `--data-load` | Third group |
+| `.ui-group` | `--ink-faint` | Neutral: a fourth group, or anything unsorted |
+
+- Levels step in 16 at a time and get lighter: head 26% colour, section 12%, rows plain surface. The colour runs down the left edge.
+- A late or due-soon row still takes its whole fault or caution tint inside the group.
+- A group keeps the same colour everywhere in the app. The head always has an icon and words, so colour is never the only signal.
 
 ### Colour law
 
-- **No more than three colour families visible at once:** neutrals, teal, and one status.
+- **No more than three colour families visible at once:** neutrals, teal, and one status. Group colours don't count.
 - Never use colour as the only signal. Every colour has a word or icon beside it.
 - Text on any mid colour (`--accent`, `--caution`, `--fault`) is `#18161a`, never white. The exception is `--accent-strong` by day, which takes white.
 - **Contrast** (all checked, all pass 4.5:1):

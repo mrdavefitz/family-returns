@@ -48,7 +48,7 @@ const RETURN_FIELDS = [
   "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
-  "ownedBy", "isSurprise", "emailCopyFileId"
+  "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded"
 ];
 /** Fields stored as true/false, numbers, or lists ("a | b | c") rather than plain text. */
 const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise"];
@@ -277,7 +277,11 @@ function importFromEmail(incoming) {
   if (!incoming || !incoming.id || !incoming.itemName) throw new Error("An imported return needs an id and an item name.");
   // The email itself and the address of its code picture travel with the return, but are saved as files, not cells.
   const emailCopyHtml = incoming.emailCopyHtml || "";
-  const codePictureAddress = incoming.codePictureAddress || "";
+  // Read here rather than in the watchers, so the second person's own script never needs updating for it.
+  if (!incoming.packingNeeded) incoming.packingNeeded = packingNeededFrom(emailCopyHtml);
+  const needsPrintedLabel = incoming.packingNeeded === "boxAndLabel";
+  // An email with a label to print has no code: the picture described as one is only a drawing of a box.
+  const codePictureAddress = needsPrintedLabel ? "" : incoming.codePictureAddress || "";
   delete incoming.emailCopyHtml;
   delete incoming.codePictureAddress;
 
@@ -285,14 +289,15 @@ function importFromEmail(incoming) {
   // Files are only made when the row doesn't have them yet, so reading an email again never piles up copies.
   if (!(existing && existing.emailCopyFileId) && emailCopyHtml) incoming.emailCopyFileId = saveEmailCopy(emailCopyHtml, "email-" + incoming.id + ".html");
   if (!(existing && existing.codeImageFileId) && codePictureAddress) incoming.codeImageFileId = saveQrCodePicture(codePictureAddress, incoming.id);
-  if (!incoming.codeImageFileId && !existing) incoming.notes = "Added from Gmail. Open the store's app for the QR code, screenshot it, and share it to Returns.";
+  if (needsPrintedLabel) incoming.notes = "Added from Gmail. Print the label from the store's email or app and stick it on the box.";
+  else if (!incoming.codeImageFileId && !existing) incoming.notes = "Added from Gmail. Open the store's app for the QR code, screenshot it, and share it to Returns.";
 
   if (!existing) {
     syncCalendarReminder(saveReturn(incoming));
     sendAlertsWithoutFailing();
     return { result: "added", id: incoming.id };
   }
-  const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "orderNumber", "refundAmount", "sourceEmailThreadId", "sourceEmailUrl", "ownedBy", "emailCopyFileId"];
+  const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "orderNumber", "refundAmount", "sourceEmailThreadId", "sourceEmailUrl", "ownedBy", "emailCopyFileId", "packingNeeded"];
   const changes = {};
   fillableFields.forEach(fieldName => { if (!existing[fieldName] && incoming[fieldName]) changes[fieldName] = incoming[fieldName]; });
   // An exact date from the email replaces a guessed one.
@@ -305,6 +310,23 @@ function importFromEmail(incoming) {
   const latest = readAllReturns().find(record => record.id === existing.id) || existing;
   saveReturn(Object.assign({}, latest, changes, { updatedAt: Date.now(), updatedBy: incoming.updatedBy || "Gmail" }));
   return { result: "updated", id: existing.id, filled: Object.keys(changes) };
+}
+
+/**
+ * What the store's email says about packing: "none" (just drop it off), "box" (the store prints the label),
+ * "boxAndLabel" (print a label at home too), or "" when it doesn't say. Never a guess: an email that says nothing,
+ * or that says two different things, stays blank and the app shows it as "Packing not known".
+ */
+function packingNeededFrom(emailHtml) {
+  const text = htmlToText(String(emailHtml || "")).replace(/[’`]/g, "'").replace(/\s+/g, " ")
+    // Who prints the label matters: these say you don't have to ("No need to print a return label", "FedEx will print...").
+    .replace(/(?:no need to|(?:don't|do not) (?:need|have) to|without|will|they'll|we'll)\s+print[^.]*/gi, " ");
+  const saysNoBox = /\bno (?:shipping )?(?:box|packaging)(?: or label| and no label)? (?:is )?(?:required|needed|necessary)\b/i.test(text);
+  const saysBox = /\bpack (?:your |the )?items? securely in a box\b|\brepackage your items?\b|\buse a new box\b/i.test(text);
+  const saysLabel = /\bprint (?:and attach )?(?:the |your |a )?(?:(?:prepaid|return|shipping) )*label\b|\b(?:enclosed|attached)[^.]{0,40}\b(?:return|shipping) label\b/i.test(text);
+  if (saysNoBox) return saysBox || saysLabel ? "" : "none";
+  if (saysBox) return saysLabel ? "boxAndLabel" : "box";
+  return "";
 }
 
 /**

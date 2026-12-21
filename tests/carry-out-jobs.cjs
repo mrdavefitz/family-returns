@@ -45,10 +45,11 @@ function sampleReturns() {
   const toReturn = { status: "toReturn", bringItems: ["The item"], ownedBy: "Sam", addedBy: "Sam", createdAt: 1 };
   const withCode = text => ({ codeFormat: "qr_code", codeText: text });
   return [
-    { ...toReturn, id: "jacket", itemName: "Rain jacket", storeName: "Amazon", dropOffPlace: "Whole Foods", deadlineDate: dateFromToday(2), ...withCode("SAMPLE-1") },
+    { ...toReturn, id: "jacket", itemName: "Rain jacket", storeName: "Amazon", dropOffPlace: "Whole Foods", deadlineDate: dateFromToday(2), packingNeeded: "none", ...withCode("SAMPLE-1") },
     { ...toReturn, id: "boots", itemName: "Snow boots", storeName: "Kohl's", dropOffPlace: "Same store", deadlineDate: dateFromToday(12) },
-    { ...toReturn, id: "tripod", itemName: "Phone tripod", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: dateFromToday(20), ownedBy: "Alex", ...withCode("SAMPLE-2") },
-    { ...toReturn, id: "game", itemName: "Board game", storeName: "Target", dropOffPlace: "Same store", deadlineDate: dateFromToday(8), isSurprise: true, ...withCode("SAMPLE-3") },
+    { ...toReturn, id: "tripod", itemName: "Phone tripod", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: dateFromToday(20), ownedBy: "Alex", packingNeeded: "box", ...withCode("SAMPLE-2") },
+    { ...toReturn, id: "game", itemName: "Board game", storeName: "Target", dropOffPlace: "Same store", deadlineDate: dateFromToday(8), isSurprise: true, packingNeeded: "none", ...withCode("SAMPLE-3") },
+    { ...toReturn, id: "charger", itemName: "Car charger", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: dateFromToday(25), packingNeeded: "boxAndLabel" },
     { ...toReturn, id: "lamp", itemName: "Table lamp", storeName: "Target", dropOffPlace: "Same store", status: "returned", returnedOn: dateFromToday(-14), refundAmount: "34.99" }
   ];
 }
@@ -138,6 +139,30 @@ const carryOut = {
     await app.waitForTitle("Next: Kohl's store");
     await app.waitFor("saved as returned", () => app.find("jacket").status === "returned");
   },
+  async "see-packing"(app) {
+    const groupOf = name => app.page.locator("#place-return .ui-group", { hasText: name }).locator(".ui-group__head .app-heading").textContent();
+    const expected = { "Rain jacket": "Just drop off", "Phone tripod": "Needs a box", "Car charger": "Needs a box and a label", "Snow boots": "Packing not known" };
+    for (const [name, title] of Object.entries(expected)) if (await groupOf(name) !== title) throw new Error(name + " is under " + await groupOf(name));
+    if ((await app.page.locator("[data-open-return=charger]").innerText()).includes("No code")) throw new Error("a return with a printed label is asked for a code");
+    // A long trip: still one button on the first screen, and each kind of packing in its own group.
+    const original = app.sheet.returns;
+    app.sheet.returns = original.concat(["none", "box", "boxAndLabel", "none", "box", ""].map((packingNeeded, index) => ({ ...original[0], id: "more-" + index, itemName: "Another return " + index, packingNeeded, deadlineDate: dateFromToday(3 + index) })));
+    await app.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await app.page.locator("#next-card >> text=7 returns").waitFor();
+    if (await app.page.locator("#next-card .ui-group").count() !== 4) throw new Error("the next trip isn't split by packing");
+    const button = await app.page.locator("#next-card .app-button--next").boundingBox();
+    if (button.y + button.height > app.page.viewportSize().height - app.menuHeight) throw new Error("a long trip pushes the button off the first screen");
+  },
+  async "say-packing"(app) {
+    await app.tap("[data-open-return=boots]");
+    await checkScreen(app);
+    await app.tap("text=Say how to pack it");
+    await checkScreen(app);
+    await app.tap("#packing-chips >> text=Box and label");
+    await app.tap("text=Save changes");
+    await app.page.locator("#detail-code >> text=printed label").waitFor();
+    await app.waitFor("the packing is saved", () => app.find("boots").packingNeeded === "boxAndLabel");
+  },
   async "undo"(app) {
     await carryOut["mark-returned"](app);
     app.taps = 0;
@@ -154,11 +179,12 @@ const carryOut = {
     await checkScreen(app);
     await app.tap("text=Next");
     await checkScreen(app);
+    await app.tap("#packing-chips >> text=Needs a box");
     await app.tap("text=Next");
     await checkScreen(app);
     await app.tap("text=Save return");
     await app.page.locator("#return-list >> text=Blue mug").waitFor();
-    await app.waitFor("saved", () => app.sheet.returns.some(record => record.itemName === "Blue mug" && record.dropOffPlace === "Same store"));
+    await app.waitFor("saved", () => app.sheet.returns.some(record => record.itemName === "Blue mug" && record.dropOffPlace === "Same store" && record.packingNeeded === "box"));
   },
   async "add-code"(app) {
     await app.tap("[data-open-return=boots]");

@@ -22,20 +22,22 @@ p { margin: 0; }
 /* ---- The next hand-over ---- */
 .next { gap: var(--space-16); }
 .next-buttons { display: grid; gap: var(--space-8); padding: var(--space-8) var(--space-16) var(--space-16); }
-#next-card .app-row, .refund > .app-row { padding-top: var(--space-16); }
-#next-card .app-row b { font: 600 22px/1.25 var(--font-display); }
-#next-card .app-row small { font-size: 16px; margin-top: var(--space-4); }
-#next-card .app-row + .app-row { border-top: 1px solid var(--divider); }
+.next-single .app-row, .refund > .app-row { padding-top: var(--space-16); }
+.next-single .app-row b { font: 600 22px/1.25 var(--font-display); }
+.next-single .app-row small { font-size: 16px; margin-top: var(--space-4); }
+.next-summary { display: grid; gap: var(--space-8); padding: var(--space-16) var(--space-16) var(--space-8); }
+.next-summary + .next-buttons { padding-top: var(--space-8); }
 #next-card .app-button--next { min-height: 64px; font-size: 17px; }
 
-/* ---- Lists: one card for each person, one trip after another ---- */
+/* ---- Lists: for each person, one card for each kind of packing, then one place after another set in under it ---- */
 .trips { padding: 0; gap: 0; }
-.trip + .trip { border-top: 8px solid var(--ground); }
-.trip__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-16) var(--space-16) var(--space-8); }
-.trip__head h3 { margin: 0; font: 600 17px/1.3 var(--font-display); overflow-wrap: anywhere; }
-.trip__head .app-button { flex: none; }
+.packing-hint { font-size: 14px; }
+.ui-group__head .ui-icon svg { width: 20px; height: 20px; }
+.trip__head { justify-content: space-between; gap: var(--space-16); padding: var(--space-8) var(--space-16); }
+.trip__head h5 { margin: 0; font: 600 16px/1.3 var(--font-display); overflow-wrap: anywhere; }
+.trip__head .app-button { flex: none; background: var(--action-soft-on-tint); }
 .row-list, .fold-list, .settings-list { padding: 0; gap: 0; }
-.trip .app-row + .app-row, .row-list > * + *, .fold-list > * + *, .settings-list > * + * { border-top: 1px solid var(--divider); }
+.ui-group__section .app-row + .app-row, .row-list > * + *, .fold-list > * + *, .settings-list > * + * { border-top: 1px solid var(--divider); }
 .line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-8) var(--space-8) var(--space-8) 0; }
 .line .app-row { flex: 1; }
 .line .app-button { flex: none; }
