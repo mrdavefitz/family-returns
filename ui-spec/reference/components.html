@@ -129,6 +129,18 @@
     <div class="ui-empty">Nothing needs you</div>
   </section>
 
+  <section class="ui-card specimen" id="groups">
+    <h2>Grouped list</h2>
+    <div class="ui-grid">
+      <div class="ui-card ui-group ui-group--1"><div class="ui-group__head"><span class="ui-icon" data-icon="check"></span><div><div class="ui-card__head">Just drop off</div><div class="ui-group__hint">No box, no label.</div></div></div>
+        <div class="ui-group__section"><div class="ui-group__heading">UPS Store</div><div class="ui-group__row"><span class="ui-icon ui-icon--small" data-icon="check"></span><div><div class="ui-group__title">Rain jacket (sample)</div><div class="ui-meta">Amazon</div></div><div class="ui-value">Feb 1</div></div></div></div>
+      <div class="ui-card ui-group ui-group--2"><div class="ui-group__head"><span class="ui-icon" data-icon="check"></span><div><div class="ui-card__head">Needs a box</div><div class="ui-group__hint">The store prints the label.</div></div></div>
+        <div class="ui-group__section"><div class="ui-group__heading">FedEx</div><div class="ui-group__row"><span class="ui-icon ui-icon--small" data-icon="check"></span><div><div class="ui-group__title">Sleeping pad (sample)</div><div class="ui-meta">Walmart</div></div><div class="ui-value">Jan 3</div></div></div></div>
+      <div class="ui-card ui-group ui-group--3"><div class="ui-group__head"><span class="ui-icon" data-icon="check"></span><div><div class="ui-card__head">Needs a box and a label</div><div class="ui-group__hint">Print the label first.</div></div></div></div>
+      <div class="ui-card ui-group"><div class="ui-group__head"><span class="ui-icon" data-icon="check"></span><div><div class="ui-card__head">Not known</div><div class="ui-group__hint">Neutral: unsorted, or a fourth group.</div></div></div></div>
+    </div>
+  </section>
+
   <section class="ui-card specimen" id="anomalies">
     <h2>Anomaly line</h2>
     <div class="ui-anomaly ui-anomaly--caution" id="cautionLine"></div>
@@ -165,6 +177,7 @@
   var parameters = new URLSearchParams(location.search);
   if (parameters.get("theme")) { document.documentElement.setAttribute("data-theme", parameters.get("theme")); }
 
+  document.querySelectorAll("#groups [data-icon]").forEach(function (tile) { tile.innerHTML = ui.icon ? ui.icon(tile.dataset.icon) : ""; });
   document.getElementById("iconRow").innerHTML = ui.iconTile("bolt") + ui.iconTile("battery", { variant: "solid" }) + ui.iconTile("check", { variant: "accent" }) + ui.iconTile("alert", { variant: "caution" }) + ui.iconTile("alert", { variant: "fault" }) + ui.iconTile("light", { small: true });
 
   var tiles = [["Porch light", "light", "", "Off"], ["Kitchen", "light", "is-on", "100%"], ["Garage door", "garage", "is-caution", "Open 22 min"], ["Govee strip", "light", "is-unavailable", "since 02:14"]];
