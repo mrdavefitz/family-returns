@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="ui-spec/dist/standard.css?v=18">
-<link rel="stylesheet" href="styles.css?v=18">
+<link rel="stylesheet" href="styles.css?v=19">
 </head>
 <body>
 
@@ -135,8 +135,13 @@
       <input type="date" class="ui-input below" id="deadline-date-input">
       <p class="hint" id="deadline-hint"></p>
     </div>
+    <div class="field-block ui-card">
+      <span class="label ui-field__label">5. What packing does it need?</span>
+      <div class="chips ui-segmented" id="packing-chips"></div>
+      <p class="hint">The store's email or app says. Box means the store prints the label.</p>
+    </div>
     <div class="field-block ui-card" id="owner-field">
-      <span class="label ui-field__label">5. Whose return?</span>
+      <span class="label ui-field__label">6. Whose return?</span>
       <div class="chips ui-segmented" id="owner-chips"></div>
     </div>
     <div class="field-block">
@@ -227,7 +232,7 @@
 
 <div class="ui-toast toast" id="toast" hidden role="status"><span id="toast-text"></span><button type="button" class="ui-button ui-button--quiet ui-button--small" id="toast-action" hidden></button></div>
 
-<script src="qrcode.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="qrcode.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

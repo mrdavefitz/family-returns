@@ -79,11 +79,34 @@ a.ui-button { text-decoration: none; }
 #return-list { display: flex; flex-direction: column; gap: var(--space-8); }
 .person-heading { margin: var(--space-16) 0 0; padding-inline: var(--space-4); }
 #return-list > .person-heading:first-child { margin-top: 0; }
-/* A place is a divider line inside the person's card: pin, place, count, then Show codes. */
+/* A place is a divider line inside a packing card: pin, place, count, then Show codes. */
 .place-heading { display: flex; align-items: center; gap: var(--space-8); min-height: var(--tap-target); padding: var(--space-4) var(--space-8) var(--space-4) var(--space-16); background: var(--surface-sunk); font: 500 13px/1.3 var(--font-sans); color: var(--ink-muted); }
 .place-heading .place-name { color: var(--ink); }
 .place-heading .show-codes { margin-left: auto; }
 .list > .place-heading:first-child { border-radius: var(--radius-16) var(--radius-16) 0 0; }
+/* Each kind of packing is its own card: icon, name and count, then what to do, above the place dividers. */
+.packing-head { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: var(--space-16); align-items: center; min-height: 64px; padding: var(--space-8) var(--space-16); }
+/* ui-spec-pending: P-0001 (group colours). Not to be released until Dave approves it.
+   Colour and indentation carry the levels: the packing head in its colour, places stepped in on a lighter step of it,
+   returns stepped in again on plain card. The colour runs down the left edge so a long group never loses its heading. */
+.packing--none { --group: var(--data-water); }
+.packing--box { --group: var(--data-grid); }
+.packing--boxAndLabel { --group: var(--data-load); }
+.packing--unknown { --group: var(--ink-faint); }
+.packing { background: color-mix(in srgb, var(--group) 26%, var(--surface)); }
+.packing .packing-head .ui-icon { background: var(--group); color: var(--on-accent); }
+.packing--unknown .packing-head .ui-icon { background: var(--surface); color: var(--ink); }
+.packing .packing-head .meta, .packing .packing-head .soft { color: var(--ink); }
+.packing .place-block { margin-left: var(--space-16); background: var(--surface); }
+.packing .place-heading { background: color-mix(in srgb, var(--group) 12%, var(--surface)); color: var(--ink); }
+.packing .place-heading .ui-icon { background: transparent; }
+.packing .place-heading .soft { color: var(--ink); }
+.packing .row { padding-left: var(--space-24); grid-template-columns: 28px minmax(0, 1fr) auto; gap: var(--space-8); }
+.packing .row > .ui-icon { width: 28px; height: 28px; border-radius: var(--radius-8); }
+.packing .row > .ui-icon svg { width: 16px; height: 16px; }
+.packing .row .title-line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#return-list .list + .list { margin-top: var(--space-8); }
+#surprises-list .list + .list { margin-top: var(--space-16); }
 .sync-status { display: flex; justify-content: space-between; gap: var(--space-16); min-height: 16px; }
 .sync-status.problem { font: 400 13px/1.45 var(--font-sans); color: var(--ink); }
 summary.summary { cursor: pointer; min-height: 64px; display: flex; align-items: center; gap: var(--space-16); list-style: none; padding: var(--space-8) var(--space-16); background: var(--surface); border-radius: var(--radius-16); box-shadow: var(--shadow-raised); }
