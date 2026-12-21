@@ -37,10 +37,23 @@
     </div>
   </section>
 
+  <!-- P-0007: a secondary button straight on the ground, so night shows it reads there too. -->
+  <div class="ui-row-inline" id="secondary-on-ground">
+    <button class="ui-button ui-button--secondary">Secondary on the ground</button>
+    <button class="ui-button ui-button--secondary ui-button--small">Small</button>
+  </div>
+
+  <!-- P-0010: a segmented control straight on the ground, so night shows the chosen segment there as well as inside a card. -->
+  <div class="ui-row-inline" id="segmented-on-ground">
+    <div class="ui-segmented" role="group"><button aria-pressed="false">To buy</button><button aria-pressed="true">Bought</button><button aria-pressed="false">By person</button></div>
+  </div>
+
   <section class="ui-card specimen" id="controls">
     <h2>Controls</h2>
     <div class="ui-row-inline">
       <div class="ui-segmented" role="group"><button aria-pressed="true">Today</button><button aria-pressed="false">7 days</button><button aria-pressed="false">30 days</button></div>
+      <!-- P-0009: 14 px text; four options still fit a 360 px phone. -->
+      <div class="ui-segmented" role="group"><button aria-pressed="true">Age</button><button aria-pressed="false">Birthday</button><button aria-pressed="false">Name</button><button aria-pressed="false">I buy for</button></div>
       <button class="ui-switch" role="switch" aria-checked="true" aria-label="On"></button>
       <button class="ui-switch" role="switch" aria-checked="false" aria-label="Off"></button>
       <span class="ui-check" role="checkbox" aria-checked="true"><svg class="ui-svg" viewBox="0 0 24 24" style="width:14px;height:14px;stroke-width:3"><path d="M5 12l5 5L20 7"/></svg></span>
@@ -57,11 +70,38 @@
     </div>
   </section>
 
+  <!-- P-0008: the phone tab bar, Normal (badge 8) and Worst case (99+, long labels). -->
+  <section class="ui-card specimen" id="tabbar">
+    <h2>Phone tab bar</h2>
+    <div style="width: 390px; max-width: 100%">
+      <nav class="ui-tabbar" aria-label="Places" style="display: grid">
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span><span class="ui-tabbar__label">Home</span><span class="ui-tabbar__badge">8</span></a>
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/></svg></span><span class="ui-tabbar__label">My lists</span></a>
+        <a href="#" class="ui-tabbar__item" aria-current="page"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><circle cx="9" cy="7" r="4"/><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/></svg></span><span class="ui-tabbar__label">Family</span></a>
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/></svg></span><span class="ui-tabbar__label">Shopping</span></a>
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span><span class="ui-tabbar__label">More</span></a>
+      </nav>
+    </div>
+    <h3>Worst case · 99+ and long labels</h3>
+    <div style="width: 320px; max-width: 100%">
+      <nav class="ui-tabbar" aria-label="Places, worst case" style="display: grid">
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></span><span class="ui-tabbar__label">Home</span><span class="ui-tabbar__badge">99+</span></a>
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><rect x="3" y="8" width="18" height="4" rx="1"/></svg></span><span class="ui-tabbar__label">My wish lists</span></a>
+        <a href="#" class="ui-tabbar__item" aria-current="page"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><circle cx="9" cy="7" r="4"/></svg></span><span class="ui-tabbar__label">Family and friends</span></a>
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M3 6h18"/></svg></span><span class="ui-tabbar__label">Shopping list</span></a>
+        <a href="#" class="ui-tabbar__item"><span class="ui-tabbar__icon"><svg class="ui-svg" viewBox="0 0 24 24" style="width:22px;height:22px"><circle cx="12" cy="12" r="1"/></svg></span><span class="ui-tabbar__label">More</span></a>
+      </nav>
+    </div>
+  </section>
+
   <section class="ui-card specimen" id="forms">
     <h2>Forms</h2>
     <div class="ui-grid" style="grid-template-columns: 1fr 1fr">
       <label class="ui-field"><span class="ui-field__label">Display name</span><input class="ui-input" value="Weather Station"><span class="ui-field__hint">Entity id: weather_station_01</span></label>
       <label class="ui-field"><span class="ui-field__label">Return by</span><input class="ui-input" aria-invalid="true" value="31 Feb"><span class="ui-field__error">That date doesn't exist.</span></label>
+      <div class="ui-anomaly ui-anomaly--caution"><p class="ui-anomaly__text">Still empty: price and link.</p></div>
+      <label class="ui-field"><span class="ui-field__label">Price</span><input class="ui-input ui-input--caution" placeholder="For example: $25"></label>
+      <label class="ui-field"><span class="ui-field__label">Gift name</span><input class="ui-input" value="Bluey treehouse"></label>
       <label class="ui-field"><span class="ui-field__label">Room</span><select class="ui-select"><option>Garage</option><option>Kitchen</option></select></label>
       <label class="ui-field"><span class="ui-field__label">Search</span><input class="ui-input" placeholder="Devices, rooms, automations"></label>
     </div>

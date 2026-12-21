@@ -38,11 +38,11 @@ The app's code is in https://github.com/mrdavefitz/family-returns . GitHub only 
 
 1. Get the connect link onto your phone: open the Sheet in the Google Sheets app and copy cell A2, or email it to yourself.
 2. Open the link in **Chrome**. Returns opens and asks **Who uses this phone?** Type **Dave**, tap **Done**.
-3. Install it: tap **Install** on the green bar, or Chrome's **⋮** menu > **Install app** (or **Add to Home screen**). A Returns icon appears.
-4. Long-press the icon. You'll see two shortcuts: **Add a return** and **I'm at the store**. Drag either to the home screen if you like.
+3. Install it: tap **Install** in the message on the first screen, or Chrome's **⋮** menu > **Install app** (or **Add to Home screen**). A Returns icon appears.
+4. Long-press the icon. You'll see the **Add a return** shortcut. Drag it to the home screen if you like.
 5. Test the Share menu: take a screenshot (**power + volume down**), tap **Share** in the preview, and pick **Returns**. The Add screen opens with the screenshot already in. If Returns isn't in the Share list yet, open the app once from its icon and try again.
-6. Alerts: tap the gear > **Alerts on this phone**, and tap **Allow** when Android asks. An "Alerts are on" test notification arrives within a few seconds.
-7. Check a real code: start a return in the Amazon app, screenshot the QR code, share it to Returns. It should say **QR code found** in green. Save it, then tap **I'm at the store** and check the big code shows.
+6. Alerts: tap **Settings** > **Alerts on this phone**, and tap **Allow** when Android asks. An "Alerts are on" test notification arrives within a few seconds.
+7. Check a real code: start a return in the Amazon app, screenshot the QR code, share it to Returns. It should say **QR code found**. Save it, then tap **Show code** next to it and check the big code shows.
 
 ## Part 3. Your wife's phone (about 5 minutes)
 
@@ -54,7 +54,7 @@ She doesn't need a Claude account, and she doesn't need access to Dave's Sheet o
 4. She tries it once: screenshot (**power + volume down**) > **Share** > **Returns**.
 5. Calendar: in **Google Calendar > ☰**, she ticks **Family**. If there is no Family calendar, Dave adds her to the Google family group (or shares the Family calendar with her).
 6. Surprises: when she adds or edits one of her returns, she can turn on **Keep it a surprise**. Dave won't see it on his phone, in store mode, or on the Family calendar.
-7. Alerts: in Returns, tap the gear > **Alerts on this phone**, and tap **Allow** when Android asks. An "Alerts are on" test notification arrives within a few seconds. From then on she gets a notification whenever a return is added for her, by Dave, from her Gmail, or by the daily check (never for ones she added herself).
+7. Alerts: in Returns, tap **Settings** > **Alerts on this phone**, and tap **Allow** when Android asks. An "Alerts are on" test notification arrives within a few seconds. From then on she gets a notification whenever a return is added for her, by Dave, from her Gmail, or by the daily check (never for ones she added herself).
 
 ## Part 4. Your wife's return emails (her, on a computer, about 10 minutes, once)
 
@@ -81,7 +81,7 @@ To stop it, she runs **stopWatchingGmail** the same way.
 | What you see | What to do |
 | --- | --- |
 | "The connect link is out of date" | Someone re-ran setUp with a new key. Re-run **showConnectLink** and open the new link on both phones. |
-| "Not up to date" at the bottom of the list | No signal. The list shown is the last one this phone saw, and codes still show at the store. |
+| "Not up to date" on the first screen | No signal. The list shown is the last one this phone saw, and codes still show at the store. |
 | A return email didn't show up | In the Sheet's Apps Script (or her Family Returns watcher, for her emails), open **Executions** to see the last checks. Run **startWatchingGmail** again to restart them. |
 | Her returns show up under "Not sorted yet" | The name in her script and on her phone differ. Make them the same. |
 | Changed the script code | **Deploy > Manage deployments**, edit (pencil), Version **New version**, **Deploy**. The link stays the same. |

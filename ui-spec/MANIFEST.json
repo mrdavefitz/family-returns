@@ -1,14 +1,16 @@
 {
-  "version": "3.1.0",
+  "version": "3.6.0",
   "files": {
-    "CHANGELOG.md": "e73f38b86cd2a11d92306c0d07fe9f6766d24e001b80358c42e1505175ff201b",
-    "README.md": "e83cb93c8611ba7e0d20361c572d37cd80e151a75b1c1c9cbaf2738562f7d516",
-    "VERSION": "b2f44d3b6e29f8b1b73ea4735f006affc4d198e1fd9c7d50e736159b1ef636c6",
-    "dist/standard.css": "7d00f093dcdfe54a70c78fd342905df2d952fc4d6c410666529a53ab5b1dd0ff",
+    "CHANGELOG.md": "aafe30d156c6e57933b1030f1f940e4614493f9dafab86002f001ec7bbfb535d",
+    "README.md": "11f94bccacafa9a496f77c8f797b547d6c6611a69e63985846cad4cc945d040c",
+    "VERSION": "138203e3f604a08fad0c4d0a297efe2c486219820dcdd053e72b7d843504c7a1",
+    "dist/apps.css": "425cb3b17c4cbc7bbac0f7d58159eb1284c926f4c8489569cffbbce72fb3c056",
+    "dist/standard.css": "bc9ed48526f773c6345f5ba9cea996f35686c2453ab1185223998fc67683fbb4",
     "dist/standard.js": "e34a1827368de87cf045d42c9e5bd571261bb50374e2da3111294452711bcd7c",
     "proposal-template/index.html": "28fa4b50d2fc2d83b2e97846e5d75f66ce17718bc22800006a7b80f485239644",
     "proposal-template/proposal.md": "f400cbe12014441d5ec18d792489991d262249fff4683cc6c58be76386958754",
-    "reference/components.html": "253501cb7cd9e252350c7a80085240b0bd7e6fdcbf6ec16fd975768f477ca4f0",
+    "reference/app-components.html": "5be20b17c6642b19be552a3e7537c37295230c93060142d72449191b4581834a",
+    "reference/components.html": "d6694da5e074791a12836c16978f8a828c412e41440cbd9d440129ea0b30cc9c",
     "reference/energy-desktop.html": "43c243793235805324f1fe074d33d995373b7061cb0d24c2a5d5f452b071e5c6",
     "reference/explorer/images/01-source-skills.jpg": "16a7ad162a4f50c91abf375e56061e27a707e313947067cef97c2bd2dd914412",
     "reference/explorer/images/02-source-v15-purple.jpg": "069e649b87213f739dfcbe692d1aa042b4215bd2cac1785ae8b92c9df5070533",
@@ -22,8 +24,9 @@
     "reference/explorer/index.html": "f2443eade62b8d809f85304a510f2bb3af1d697f7ad1bc630369fae9a6d27b85",
     "reference/home-desktop.html": "cb932c89bf5a8b941de9d30f027b24cfef8e4d1635b31b25be6cedf6730e93fa",
     "reference/home-phone.html": "17411321da998e7ec4cd913cf7038d4c5d9ab6982240b13724d9520f38dbcedf",
-    "spec/RULES.md": "8318e2008b53fbcef7b6233334b5feea4aee138f34ec42d0ee33c9aac0327c45",
-    "spec/UI-UX-Standard.md": "a6c71bd6072f61a4466f22d7bcc7952fd0645d6e2679f7bc6262a08c950862c1",
+    "spec/APPS.md": "46307f54d227469b1313d7e256b48cc46dea1765e91f7570a20bc2dddcfe5bc5",
+    "spec/RULES.md": "ace366d462b599cc816c3a302f8c619c1c4e31422972058e00ca76a62f51eb56",
+    "spec/UI-UX-Standard.md": "b79aac9916104b0968573711193abcf125a6bc8b3d4d8ef4d5c472eb70689381",
     "spec/exceptions.json": "9dcb72880fc96bd79467169e6cc0a16897d0d9e9d43974fb91cfac1c4bc4c8c9",
     "spec/images/01-example-dropdown-easing.png": "dde5d445b162ed1919b447700a2a9bbc0f66724c080ca9a5afd0c573b4320239",
     "spec/images/01-example-worst-case-data.png": "5271febb8faddd4c92df32e4e4418651618c6cc047251c7c6847cd0b6ff73464",
@@ -53,6 +56,6 @@
     "spec/images/09-combined-phone-day-night.png": "2a9bbd1fc27a7c7a0337dc084a64ba3c715e62cc7432ed48f716fd7e6b3a2739",
     "tools/check.mjs": "a9f3e94374edd425d9b90f91a2519208951864a3f8e5c08da6002347e4fcd390",
     "tools/propose.mjs": "f6b8b7d5df3a9149e37a79670014bdbef73071dfaa3ef599622e8ed4524aa39f",
-    "tools/sync.mjs": "8c8674f619b20a11191942befea5bb095d86f73c2c9c3b5f32000a6fb958fb93"
+    "tools/sync.mjs": "643fcea71b98c6b4fe38de17b018af7261a45c789dcf9616703fed0c230e58de"
   }
 }

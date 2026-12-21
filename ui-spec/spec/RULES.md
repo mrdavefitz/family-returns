@@ -2,6 +2,8 @@
 
 These rules are binding for every screen in this app. The full standard with pictures is `ui-spec/spec/UI-UX-Standard.md`; the implementation is `ui-spec/dist/standard.css`. Rules marked **[checked]** are enforced by `ui-spec/tools/check.mjs`. It runs as a hook before every file write and again in CI. A blocked write is not a bug to work around.
 
+**Apps a person uses to get something done** (their `ui-spec.lock.json` says `"kind": "app"`) also follow `ui-spec/spec/APPS.md` and load `ui-spec/dist/apps.css`. Where the two differ, `APPS.md` wins for those apps. Dashboards follow this file alone.
+
 ## How to work
 
 - **W1.** Build every screen from `standard.css` tokens and `.ui-*` classes. Page stylesheets may only arrange layout (grid, flex, sizes) using tokens.
@@ -16,8 +18,8 @@ These rules are binding for every screen in this app. The full standard with pic
 
 - **C1 [checked].** No colour literals (hex, `rgb()`, `hsl()`, `oklch()`, named colours in style values). Use `var(--token)`.
 - **C2.** 60% is `--ground`, 30% is `--surface` and `--surface-sunk`, and 10% is `--accent` (teal).
-- **C3.** Teal means **your turn** and nothing else. It's used for: the Needs you count, the first Needs you item and its primary button, New tags, and the badge on the Home rail icon.
-- **C4.** `--caution-*` and `--fault-*` appear only when something is wrong. The whole affected card or line takes the tint. Healthy is a small `--healthy` dot with muted text.
+- **C3.** Teal means **your turn** and nothing else. It's used for: the Needs you count, the first Needs you item and its primary button, New tags, the badge on the Home rail icon, and the badge on the Home tab.
+- **C4.** `--caution-*` and `--fault-*` appear only when something is wrong. The whole affected card or line takes the tint. Healthy is a small `--healthy` dot with muted text. A form box that is empty but should be filled may take `.ui-input--caution` (or `.ui-select--caution`), with a caution line saying what is missing; it goes as soon as the box has a value. A wrong value is a fault (`aria-invalid`), never caution.
 - **C5.** `--data-*` colours appear only inside multi-series charts and their legends. They're never used for cards, tiles, icons or text.
 - **C6.** No more than three colour families on screen: neutrals, the accent, and one status.
 - **C7 [checked].** No gradients, `backdrop-filter`, or `filter: blur`.
@@ -48,7 +50,7 @@ These rules are binding for every screen in this app. The full standard with pic
 
 ## Layout
 
-- **L1.** Home is a hub. Use a left rail, never top tabs. Every screen has a breadcrumb and a way back to Home. Each system has four levels: L1 status, L2 live, L3 controls, L4 diagnostics.
+- **L1.** Home is a hub. Use a left rail, never top tabs. Every screen has a breadcrumb and a way back to Home. Each system has four levels: L1 status, L2 live, L3 controls, L4 diagnostics. On phones, a bottom tab bar (`.ui-tabbar`) may hold the rail's places: Home first, at most five items, the last being More. It is not a top tab bar.
 - **L2.** Desktop screens never scroll. The phone has its own layout, with the collapsing header from the standard.
 - **L3.** Permission levels are admin, parents and kids. Hide what a level can't use; don't just disable it.
 

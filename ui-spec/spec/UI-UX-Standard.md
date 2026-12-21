@@ -4,6 +4,8 @@
 **Date:** 7 December 2026
 **Applies to:** every app Dave builds — Home Assistant dashboards, Node-RED dashboards, web apps (Family Wishlist, Return Center, Card Table Scorekeeper and others), Claude artifacts
 
+**Apps and dashboards are different.** This document describes the dashboard. Apps a person opens to get something done (Family Wishlist, Return Center, House Rules, Card Table Scorekeeper, Home Solar Planner) keep its colours, spacing, depth and motion, and follow `spec/APPS.md` for layout, menus, buttons and words. Where they differ, `APPS.md` wins for apps.
+
 This document has three parts:
 
 1. **Each upload, one at a time:** what it was, what I kept and dropped, and an example of the idea in this system.
@@ -413,7 +415,9 @@ All colours are CSS custom properties in `standard.css`. Light is the default; `
 |---|---|---|---|
 | `--ground` | `#eef2f1` | `#0c0f0f` | Page background (the 60%) |
 | `--surface` | `#ffffff` | `#141818` | Cards, raised controls, on-state tiles (the 30%) |
-| `--surface-sunk` | `#e3e8e8` | `#0f1212` | Tracks, segmented controls, inputs, off-state tiles, secondary buttons |
+| `--surface-sunk` | `#e3e8e8` | `#0f1212` | Tracks, segmented controls, inputs, off-state tiles |
+| `--secondary-fill` | `#e3e8e8` | `#222a2a` | Secondary buttons. In night it sits a step above `--surface`, so the button shows on the ground and on cards (P-0007) |
+| `--selected-fill` | `#ffffff` | `#222a2a` | The chosen segment of a segmented control. In night it sits a step above the sunk track so you can see which one is on (P-0010) |
 | `--ink` | `#18161a` | `#efecef` | Text, icons, primary button fill, single-series chart marks |
 | `--ink-muted` | `#625d64` | `#a59fa6` | Labels, timestamps, units, secondary text |
 | `--ink-faint` | `#a8a3a9` | `#4a454b` | Decoration only (empty ticks, axis lines). Never text. |
@@ -577,6 +581,7 @@ The rail stays; grids drop to two columns. A screen may scroll here only if it c
   - The bar holds the screen title, the hero value as a small chip, and the teal Needs you pill (or "All clear"). Inner screens show "← Home" instead.
   - It's built with CSS scroll-driven animation: `scroll-timeline` on the scroller, `animation-timeline` on the title and the bar, and `timeline-scope` on their shared parent.
   - A passive scroll listener is allowed only as a fallback, where `CSS.supports("animation-timeline: scroll()")` is false.
+- **Tab bar (`.ui-tabbar`, 3.3.0).** The rail's places along the bottom: Home first, at most five items, the fifth "More" holding the rest. Each item is a 22 px line icon over a 14 px label (readable for grandparents), at least 52 px tall; the current item has a sunk pill behind its icon; the Home item may carry the teal Needs you badge. Labels shorten with an ellipsis on narrow phones ("Shopping" below 375 px).
 - Inputs are 16 px. Use `dvh`, never `vh`. Respect `env(safe-area-inset-*)`. No hover-only information. No tap highlight.
 
 ### Permissions
@@ -609,14 +614,15 @@ Class names are from `standard.css`. "States" lists every state a component must
 - Variants:
   - `--primary`: ink, lit. One per screen.
   - `--accent`: teal, lit. Only for the first Needs you item's main action.
-  - `--secondary`: sunk.
+  - `--secondary`: `--secondary-fill` (sunk in day, a step above the card in night).
   - `--quiet`: text only, for Dismiss and Undo.
 - Sizes: default 44 px tall; `--small` 36 px (desktop only, inside cards).
 - States: rest; hover (no change); pressed (lit buttons flip their light, others scale to 0.97); focus (2 px focus ring, 2 px offset); disabled (no light, sunk fill, muted text); loading (label stays, the button is disabled, a "…" is appended; no spinner animation).
 
 **Segmented control · `.ui-segmented`**
-- Ranges (Today / 7 days / 30 days) and modes (Home / Away / Night). The selected segment is raised.
+- Ranges (Today / 7 days / 30 days) and modes (Home / Away / Night). The selected segment is raised on `--selected-fill` (white in day, a step above the track in night, 3.4.0).
 - Two to four options; more than four means it should be a select.
+- Text is 14 px (3.3.0, was 13 px) so grandparents can read it. On a 320 px phone a four-option control shortens its longest labels with an ellipsis.
 
 **Pills and counts · `.ui-pill`, `.ui-count`**
 - Pills: `--healthy` (dot plus muted text, no fill), `--neutral`, `--caution`, `--fault`, and `--accent` ("Waiting on you").
@@ -628,7 +634,7 @@ Class names are from `standard.css`. "States" lists every state a component must
 - Further items are compact rows (`.ui-queue__compact`); tapping one opens it.
 - Keyboard: ↵ runs the first item's main action and Esc dismisses it. The hint line at the card's foot reads "↵ approve · Esc dismiss · average wait 9 min".
 - Empty state: `.ui-empty`, "Nothing needs you", with a healthy dot.
-- On the rail, the Home icon carries the count (`.ui-rail__badge`).
+- On the rail, the Home icon carries the count (`.ui-rail__badge`). On a phone, the Home tab carries it (`.ui-tabbar__badge`).
 
 **Anomaly line · `.ui-anomaly`**
 - Full width under the header, `--caution` or `--fault`.
@@ -670,6 +676,7 @@ Class names are from `standard.css`. "States" lists every state a component must
 **Forms · `.ui-field`, `.ui-input`, `.ui-select`, `.ui-switch`, `.ui-check`**
 - The label sits above (12 px). Inputs are 44 px tall, sunk, 16 px text, with no border.
 - A hint goes under the field in muted text. An error replaces the hint in `--fault-deep`, and the input fill becomes the fault tint. Validate on blur, not while typing.
+- A box that is empty but should be filled (a missing price, say) takes `.ui-input--caution`: the fill becomes the caution tint, with a caution line above the form saying what is missing. It goes as soon as the box has a value. Caution means missing, never wrong; a wrong value is the fault state, which wins (P-0011).
 - Switches: ink when on. Checkboxes: ink when checked.
 
 **Table · `.ui-table`**

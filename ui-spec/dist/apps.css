@@ -1,0 +1,107 @@
+/* =============================================================================
+   APP RULES: what an app a person uses loads after standard.css
+   -----------------------------------------------------------------------------
+   Dashboards (Home Assistant, Node-RED) never load this file. The rules behind
+   it are in spec/APPS.md; the rule ids below refer to that file.
+   1. TOKENS      Action colours, control edges and the size of the menu.
+   2. COMPONENTS  Menu, buttons, choices, inputs, rows, folds and notices.
+   ============================================================================= */
+
+:root, [data-theme="light"] {
+  --action: #007f73;              /* the one next step on a screen */
+  --on-action: #ffffff;
+  --action-soft: #9bd1c8;         /* every other action: 1.7 to 1 on a card, 1.5 to 1 on the page */
+  --on-action-soft: #00332e;
+  --action-soft-on-tint: #7dbcb1; /* the same button on a warning or a sunk panel */
+  --action-text: #00574e;         /* the current place in the menu */
+  --control-line: #6f7b79;        /* the edge of a choice or a box to fill */
+  --shadow-control: inset 0 0 0 1.5px #6f7b79;
+}
+[data-theme="dark"] {
+  --action: #4ac8ba;
+  --on-action: #18161a;
+  --action-soft: #1c4a45;
+  --on-action-soft: #d3f5ef;
+  --action-soft-on-tint: #2a645d;
+  --action-text: #a1dfd6;
+  --control-line: #7d8a88;
+  --shadow-control: inset 0 0 0 1.5px #7d8a88;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --action: #4ac8ba; --on-action: #18161a; --action-soft: #1c4a45; --on-action-soft: #d3f5ef; --action-soft-on-tint: #2a645d; --action-text: #a1dfd6;
+    --control-line: #7d8a88; --shadow-control: inset 0 0 0 1.5px #7d8a88;
+  }
+}
+:root { --menu-width: 216px; --menu-height: 72px; }
+
+/* ---- Words (W1) ---- */
+body { font-size: 16px; line-height: 1.45; }
+.app-title { font: 600 28px/1.15 var(--font-display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; overflow-wrap: anywhere; }
+.app-heading { font: 600 17px/1.3 var(--font-display); margin: 0; }
+.app-small { font-size: 14px; line-height: 1.4; color: var(--ink-muted); }
+.app-code-text { font-family: var(--font-mono); }
+
+/* Opening a screen moves the reader to its title; the title itself is not something to tap. */
+h1[tabindex="-1"]:focus { outline: none; }
+
+/* ---- Menu (N1 to N3): bottom on a phone, left on a computer ---- */
+.app-menu { position: fixed; inset: auto 0 0 0; z-index: 15; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--surface); box-shadow: var(--shadow-overlay); padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+.app-menu__item { all: unset; box-sizing: border-box; cursor: pointer; position: relative; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); border-radius: var(--radius-12); font: 500 14px/1.2 var(--font-sans); color: var(--ink-muted); text-align: center; }
+.app-menu__item svg { width: 24px; height: 24px; }
+.app-menu__item[aria-current="page"] { color: var(--action-text); font-weight: 600; background: var(--accent-tint); }
+.app-menu__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.app-menu__count { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 var(--space-4); border-radius: var(--radius-pill); background: var(--caution); color: var(--on-accent); font: 600 14px/20px var(--font-sans); text-align: center; }
+
+/* ---- Buttons (B1, B2) ---- */
+.app-button { box-sizing: border-box; border: 0; min-height: 48px; padding: var(--space-8) var(--space-16); border-radius: var(--radius-12); background: var(--action-soft); color: var(--on-action-soft); font: 600 16px/1.25 var(--font-sans); text-align: center; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-8); transition: transform var(--duration-press) var(--ease-out); }
+.app-button svg { width: 20px; height: 20px; flex: none; }
+.app-button:active { transform: scale(0.97); }
+.app-button--next { background: var(--action); color: var(--on-action); min-height: 56px; box-shadow: var(--shadow-raised); }
+.app-button--fault { background: var(--fault-deep); color: var(--surface); }
+.app-button:disabled { opacity: 0.6; cursor: default; }
+.app-button--wide { width: 100%; }
+
+/* On a tint the button is a shade stronger, so it stands out just as much. */
+.app-notice .app-button:not(.app-button--next, .app-button--fault) { background: var(--action-soft-on-tint); }
+
+/* ---- Choices and boxes to fill (B3) ---- */
+.app-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--space-8); }
+.app-choices button { box-sizing: border-box; border: 0; min-height: 48px; padding: var(--space-8); border-radius: var(--radius-12); background: var(--surface); box-shadow: var(--shadow-control); color: var(--ink); font: 500 16px/1.25 var(--font-sans); cursor: pointer; }
+.app-choices button[aria-pressed="true"] { background: var(--action); color: var(--on-action); box-shadow: none; font-weight: 600; }
+.app-choices button[aria-pressed="true"]::before { content: "✓ "; }
+.app-input { box-sizing: border-box; width: 100%; min-height: 48px; border: 0; border-radius: var(--radius-12); padding: var(--space-8) var(--space-16); background: var(--surface); box-shadow: var(--shadow-control); color: var(--ink); font: 400 16px/1.4 var(--font-sans); }
+.app-input::placeholder { color: var(--ink-muted); }
+.app-label { display: block; font: 600 16px/1.3 var(--font-sans); margin-bottom: var(--space-8); }
+.app-switch { flex: none; position: relative; width: 52px; height: 32px; border-radius: var(--radius-pill); background: var(--surface); box-shadow: var(--shadow-control); }
+.app-switch::after { content: ""; position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; border-radius: 50%; background: var(--control-line); transition: translate var(--duration-press) var(--ease-out); }
+[aria-pressed="true"] > .app-switch { background: var(--action); box-shadow: none; }
+[aria-pressed="true"] > .app-switch::after { background: var(--on-action); translate: 20px 0; }
+
+/* ---- Rows that open something (B4) and folded parts (P4, P5) ---- */
+.app-row { all: unset; box-sizing: border-box; width: 100%; min-height: 64px; padding: var(--space-8) var(--space-16); display: flex; align-items: center; gap: var(--space-16); cursor: pointer; color: var(--ink); }
+.app-row > :first-child { flex: 1; min-width: 0; }
+.app-row b, .app-row small { display: block; overflow-wrap: anywhere; }
+.app-row b { font: 600 16px/1.3 var(--font-sans); }
+.app-row small { font: 400 14px/1.4 var(--font-sans); color: var(--ink-muted); }
+.app-row::after, .app-fold > summary::after { content: ""; flex: none; width: 9px; height: 9px; border: solid var(--action-text); border-width: 2.5px 2.5px 0 0; rotate: 45deg; margin-right: var(--space-4); }
+.app-row:focus-visible, .app-fold > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.app-fold > summary { list-style: none; cursor: pointer; min-height: 56px; padding: var(--space-8) var(--space-16); display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); font: 600 16px/1.3 var(--font-sans); }
+.app-fold > summary::-webkit-details-marker { display: none; }
+.app-fold > summary::after { rotate: 135deg; }
+.app-fold[open] > summary::after { rotate: -45deg; }
+
+/* ---- A warning that carries its fix (W3) ---- */
+.app-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-16); padding: var(--space-16); border-radius: var(--radius-16); background: var(--caution-tint); color: var(--caution-deep); }
+.app-notice > p { flex: 1 1 180px; margin: 0; font-weight: 500; }
+.app-notice--fault { background: var(--fault-tint); color: var(--fault-deep); }
+.app-notice > p { overflow-wrap: anywhere; }
+.app-notice--plain { background: var(--surface-sunk); color: var(--ink); }
+.app-warn, .app-row small.app-warn { color: var(--caution-deep); font-weight: 600; }
+.app-late, .app-row small.app-late { color: var(--fault-deep); font-weight: 600; }
+
+@media (min-width: 900px) {
+  .app-menu { inset: 0 auto 0 0; width: var(--menu-width); grid-auto-flow: row; grid-auto-rows: max-content; gap: var(--space-4); padding: var(--space-24) var(--space-16); box-shadow: var(--shadow-raised); }
+  .app-menu__item { flex-direction: row; justify-content: flex-start; min-height: 48px; padding: var(--space-8) var(--space-16); gap: var(--space-16); font-size: 16px; text-align: left; }
+  .app-menu__count { position: static; margin-left: auto; }
+}
