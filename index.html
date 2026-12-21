@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=19">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=19">
-<link rel="stylesheet" href="styles.css?v=19">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=20">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=20">
+<link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body>
 
@@ -26,13 +26,18 @@
   <button type="button" class="app-menu__item" data-place="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></g></svg><span>Settings</span></button>
 </nav>
 
-<!-- To return: the next hand-over first, then everything after it. -->
+<!-- To return: one pile for each store, with its one button always in reach above the menu. -->
 <main class="place" id="place-return"><div class="page page--wide">
   <h1 class="app-title" id="next-title">To return</h1>
+  <div class="app-notice" id="sync-problem" role="status" hidden></div>
   <div class="return-columns">
     <div class="stack">
-      <section id="next-card" aria-label="Next return"></section>
-      <div class="app-notice" id="sync-problem" role="status" hidden></div>
+      <div class="app-choices store-picker" id="store-picker" role="group" aria-label="Store" hidden></div>
+      <div class="stack" id="pile"></div>
+      <div id="pile-button"></div>
+    </div>
+    <div class="stack">
+      <div class="stack" id="returned-today"></div>
       <div id="refund-notice"></div>
       <div class="app-notice app-notice--plain" id="example-banner" hidden>
         <p>These are examples. Nothing you do here is saved.</p>
@@ -43,7 +48,6 @@
         <span class="button-row"><button type="button" class="app-button" id="install-button">Install</button><button type="button" class="app-button" id="install-not-now-button">Not now</button></span>
       </div>
     </div>
-    <div class="stack" id="return-list"></div>
   </div>
 </div></main>
 
@@ -174,18 +178,12 @@
   <iframe id="email-frame" class="email-frame" title="The return email" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
 </div></section>
 
-<!-- Surprises: your own gift returns, kept off the main list. Opened from its row under the list. -->
-<section class="sheet" id="surprises-sheet" hidden aria-label="Surprises">
-  <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
-  <div class="page"><h1 class="app-title">Surprises</h1><p id="surprises-text"></p><div class="stack" id="surprises-list"></div></div>
-</section>
-
 <!-- At the counter: one code at a time, nothing else on screen. -->
 <section class="sheet sheet--focus" id="store-sheet" hidden aria-label="At the counter"><div id="store-content"></div></section>
 
 <div class="ui-toast toast" id="toast" hidden role="status"><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div>
 
-<script src="qrcode.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<script src="qrcode.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

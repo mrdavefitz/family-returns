@@ -1,16 +1,22 @@
 {
   "app": "return-center",
-  "note": "What people open this app to do, most frequent first. maxTaps counts every tap from the open app to the result; tests/carry-out-jobs.cjs carries each one out on a phone and a computer, in day and night, on every change.",
+  "note": "What people open this app to do, most frequent first. maxTaps counts every tap from the open app to the result; The sample list in tests/carry-out-jobs.cjs has the size and shape of a real one, and that file carries each one out on a phone and a computer, in day and night, on every change.",
   "jobs": [
-    { "id": "hand-over", "name": "Hand a return over at the counter", "result": "The code is on screen, big enough to scan", "maxTaps": 2 },
-    { "id": "mark-returned", "name": "Mark a return as handed over", "result": "It waits for its refund and the next return is on screen", "maxTaps": 3 },
+    { "id": "hand-over", "name": "Show the codes for a whole pile at the counter", "result": "The first code is on screen, big enough to scan", "maxTaps": 1 },
+    { "id": "mark-returned", "name": "Hand over a whole pile, one code after another", "result": "Every return in it waits for its refund and the next store is on screen", "maxTaps": 14 },
+    { "id": "take-some", "name": "Take only some of a pile", "result": "Only the ticked ones are shown at the counter", "maxTaps": 4 },
+    { "id": "share-the-run", "name": "See what the other person is taking", "result": "It's marked as theirs and left out of this phone's codes", "maxTaps": 0 },
+    { "id": "other-store", "name": "Hand over at a different store", "result": "Its first code is on screen", "maxTaps": 2 },
+    { "id": "undo-counter", "name": "Undo a wrong scan at the counter", "result": "That code is back on screen and the return is back on the list", "maxTaps": 1 },
+    { "id": "undo", "name": "Undo a wrong scan later", "result": "The return is back on the list", "maxTaps": 1 },
+    { "id": "late", "name": "Clear a return that is long past its date", "result": "It is off the list", "maxTaps": 2 },
     { "id": "add-return", "name": "Add a return", "result": "It is on the list for everyone", "maxTaps": 7 },
-    { "id": "undo", "name": "Undo a wrong scan", "result": "The return is back on the list", "maxTaps": 1 },
-    { "id": "add-code", "name": "Add a code to a return that has none", "result": "The code is saved with the return", "maxTaps": 4 },
+    { "id": "add-code", "name": "Add a code to a return that has none", "result": "The code is saved with the return", "maxTaps": 3 },
+    { "id": "add-store", "name": "Say where a return goes back", "result": "It is in that store's pile", "maxTaps": 4 },
     { "id": "refund", "name": "Say a refund arrived", "result": "The return is finished", "maxTaps": 2 },
-    { "id": "edit", "name": "Change a return", "result": "The change is saved for everyone", "maxTaps": 6 },
+    { "id": "edit", "name": "Change a return", "result": "The change is saved for everyone", "maxTaps": 5 },
     { "id": "keep", "name": "Decide to keep something", "result": "It is off the list", "maxTaps": 3 },
-    { "id": "surprise", "name": "Look at a surprise", "result": "Its code is on screen, and its name was never on the main list", "maxTaps": 2 },
-    { "id": "no-signal", "name": "Show a code with no signal", "result": "The code is on screen and the app says the list isn't up to date", "maxTaps": 2 }
+    { "id": "surprise", "name": "Hand over a surprise", "result": "Its code is on screen, and its name was never on a list", "maxTaps": 2 },
+    { "id": "no-signal", "name": "Hand returns over with no signal", "result": "The codes show, and the list catches up when the signal is back", "maxTaps": 4 }
   ]
 }

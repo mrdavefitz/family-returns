@@ -3,6 +3,8 @@
    on a phone and on a computer, in day and night. This is rule D1 and D2 of
    ui-spec/spec/APPS.md: if a job breaks, takes more taps than jobs.json allows,
    or its button isn't on the first screen, this fails and the change can't go out.
+   The first screen is also checked with 1, 5, 15 and 30 returns: a layout that
+   only works with a handful of samples is how the 2026-12-21 version went wrong.
 
      node tests/carry-out-jobs.cjs
 
@@ -19,6 +21,7 @@ const appFolder = path.resolve(__dirname, "..");
 const jobsById = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(appFolder, "jobs.json"), "utf8")).jobs.map(job => [job.id, job]));
 const SCREENS = {
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, menuHeight: 72 },
+  smallPhone: { viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, menuHeight: 72 },
   computer: { viewport: { width: 1366, height: 768 }, isMobile: false, hasTouch: false, menuHeight: 0 }
 };
 const CONTENT_TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
@@ -40,24 +43,39 @@ function dateFromToday(days) {
   date.setDate(date.getDate() + days);
   return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
 }
-/** Sample returns for a made-up household. */
+/**
+ * Sample returns for a made-up household, in the size and shape of a real list: most at one store and due the
+ * same far-off day, split between two people, a few long late, some without a code, a store or a proper name.
+ */
 function sampleReturns() {
-  const toReturn = { status: "toReturn", bringItems: ["The item"], ownedBy: "Sam", addedBy: "Sam", createdAt: 1 };
-  const withCode = text => ({ codeFormat: "qr_code", codeText: text });
+  const toReturn = (id, itemName, owner, more) => ({ id, itemName, status: "toReturn", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: dateFromToday(42), codeFormat: "qr_code", codeText: "SAMPLE-" + id, bringItems: ["The item"], ownedBy: owner, addedBy: owner, createdAt: 1, ...more });
+  const noCode = { codeFormat: "", codeText: "" };
   return [
-    { ...toReturn, id: "jacket", itemName: "Rain jacket", storeName: "Amazon", dropOffPlace: "Whole Foods", deadlineDate: dateFromToday(2), ...withCode("SAMPLE-1") },
-    { ...toReturn, id: "boots", itemName: "Snow boots", storeName: "Kohl's", dropOffPlace: "Same store", deadlineDate: dateFromToday(12) },
-    { ...toReturn, id: "tripod", itemName: "Phone tripod", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: dateFromToday(20), ownedBy: "Alex", ...withCode("SAMPLE-2") },
-    { ...toReturn, id: "game", itemName: "Board game", storeName: "Target", dropOffPlace: "Same store", deadlineDate: dateFromToday(8), isSurprise: true, ...withCode("SAMPLE-3") },
-    { ...toReturn, id: "lamp", itemName: "Table lamp", storeName: "Target", dropOffPlace: "Same store", status: "returned", returnedOn: dateFromToday(-14), refundAmount: "34.99" }
+    toReturn("camera", "Instant camera film, twin pack", "Alex", { deadlineDate: dateFromToday(-34), refundAmount: "21" }),
+    toReturn("sealer", "Kitchen bag sealer", "Sam", { refundAmount: "131.44" }),
+    toReturn("cover", "Floor cord cover, self adhesive, extra long, brown", "Sam", { refundAmount: "18.31" }),
+    toReturn("mattress-1", "Double camping mattress, extra thick, forest green", "Sam", { refundAmount: "161.61" }),
+    toReturn("mattress-2", "Double camping mattress, extra thick, forest green", "Sam", { refundAmount: "161.61" }),
+    toReturn("motor", "Motor controller", "Sam"),
+    toReturn("game", "Board game", "Sam", { isSurprise: true }),
+    toReturn("blower", "Mini air blower", "Alex", { refundAmount: "34.90" }),
+    toReturn("nameless-1", "Return from Amazon (check the email)", "Alex", { refundAmount: "75.62" }),
+    toReturn("nameless-2", "Return from Amazon (check the email)", "Alex", { refundAmount: "102.26" }),
+    toReturn("shorts", "Running shorts", "Alex", { refundAmount: "27.91" }),
+    toReturn("sheets", "Queen sheet set", "Alex", { refundAmount: "37.70" }),
+    toReturn("comforter", "Fleece comforter", "Alex", { dropOffPlace: "FedEx", deadlineDate: dateFromToday(-30), ...noCode }),
+    toReturn("pad", "Sleeping pad", "Sam", { dropOffPlace: "FedEx", storeName: "Walmart", deadlineDate: dateFromToday(13), refundAmount: "129.29" }),
+    toReturn("charger", "Return from Racing Parts (check the email)", "Sam", { dropOffPlace: "", storeName: "Racing Parts", deadlineDate: dateFromToday(18), ...noCode }),
+    toReturn("lamp", "Table lamp", "Sam", { storeName: "Target", dropOffPlace: "Same store", status: "returned", returnedOn: dateFromToday(-14), refundAmount: "34.99" })
   ];
 }
+const UPS_COUNT = 12;
 
 /** The app open on one screen, connected to the stand-in Sheet, counting taps. */
-async function openApp(browser, address, screenName, colorScheme) {
+async function openApp(browser, address, screenName, colorScheme, returns = sampleReturns()) {
   const { menuHeight, ...screen } = SCREENS[screenName];
   const context = await browser.newContext({ ...screen, colorScheme });
-  const sheet = { returns: sampleReturns(), pictures: {}, hasSignal: true };
+  const sheet = { returns, pictures: {}, hasSignal: true };
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await context.route("https://script.google.com/**", async route => {
     if (!sheet.hasSignal) { await route.abort(); return; }
@@ -79,11 +97,12 @@ async function openApp(browser, address, screenName, colorScheme) {
   const pageErrors = [];
   page.on("pageerror", error => pageErrors.push(error.message));
   await page.goto(address);
-  await page.waitForSelector("#next-card .app-button--next");
+  await page.waitForSelector("#pile .app-row, #pile .app-button--next");
   const app = {
     page, sheet, taps: 0, menuHeight, pageErrors,
     find: id => sheet.returns.find(record => record.id === id),
     async tap(selector) { await page.locator(selector).locator("visible=true").first().click(); app.taps += 1; },
+    refresh: () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
     title: () => page.locator("h1").locator("visible=true").first().textContent(),
     async waitForTitle(title) { await page.locator("h1").locator("visible=true").filter({ hasText: title }).first().waitFor(); },
     async waitFor(description, isTrue) {
@@ -120,30 +139,91 @@ const codeIsShowing = app => app.page.locator(".code-panel svg, .code-panel img"
 /** A picture to pick from the phone's gallery. Any picture will do: the app shows it as it is when it can't read a code. */
 const samplePicture = () => ({ name: "code.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(appFolder, "icons", "icon-192.png")) });
 
+const showCodes = "#pile-button .app-button--next";
+const savedStatus = (app, id, status) => app.waitFor(id + " saved as " + status, () => app.find(id).status === status);
+/** The first job's button is on the first screen, clear of the menu, and nothing covers it. */
+async function checkMainButton(app) {
+  const problem = await app.page.evaluate(menuHeight => {
+    const button = [...document.querySelectorAll("#place-return .app-button--next")].find(element => element.checkVisibility());
+    if (!button) return "no solid button";
+    const box = button.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > window.innerHeight - menuHeight) return "the solid button is off the first screen";
+    return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) ? "" : "something covers the solid button";
+  }, app.menuHeight);
+  if (problem) throw new Error(problem);
+}
+/** The code and the button that marks it are both on screen, so scanning a pile never needs a scroll. */
+async function checkCounter(app) {
+  await codeIsShowing(app);
+  const fits = await app.page.evaluate(() => {
+    const code = document.querySelector("#store-content .code-panel").getBoundingClientRect(), button = document.querySelector("#store-done-button").getBoundingClientRect();
+    return code.top >= 0 && code.bottom <= button.top && button.bottom <= window.innerHeight;
+  });
+  if (!fits) throw new Error("the code and its button don't fit on one screen: " + (await app.title()));
+}
+
 /* ---------- The jobs, one function each. Names match the ids in jobs.json. ---------- */
 const carryOut = {
   async "hand-over"(app) {
-    const button = await app.page.locator("#next-card .app-button--next").boundingBox();
-    if (button.y + button.height > app.page.viewportSize().height - app.menuHeight) throw new Error("the first job's button is below the first screen");
-    await app.tap("#next-card .app-button--next");
-    await codeIsShowing(app);
+    await checkMainButton(app);
+    await app.tap(showCodes);
+    await checkCounter(app);
   },
   async "mark-returned"(app) {
-    await app.tap("#next-card .app-button--next");
-    await checkScreen(app);
-    await app.tap("text=Mark as returned");
-    await app.waitForTitle("All handed over");
+    await app.tap(showCodes);
+    for (let count = 0; count < UPS_COUNT; count++) { await checkCounter(app); await checkScreen(app); await app.tap("#store-done-button"); }
+    await app.waitForTitle("All " + UPS_COUNT + " handed over");
     await checkScreen(app);
     await app.tap("text=Done");
-    await app.waitForTitle("Next: Kohl's store");
-    await app.waitFor("saved as returned", () => app.find("jacket").status === "returned");
+    await app.page.locator('[data-pick-place=FedEx][aria-pressed="true"]').waitFor();
+    await app.waitFor("all saved", () => app.sheet.returns.filter(record => record.dropOffPlace === "UPS Store").every(record => record.status === "returned" && record.returnedBy === "Sam"));
+  },
+  async "take-some"(app) {
+    for (const id of ["cover", "sheets", "camera"]) await app.tap(".tick:has([data-tick=" + id + "])");
+    await app.tap(showCodes);
+    if (await app.page.locator(".top-bar__where >> visible=true").textContent() !== "1 of 3") throw new Error("not just the ticked ones");
+    await app.waitFor("the other phone can see it", () => ["cover", "sheets", "camera"].every(id => app.find(id).assignedTo === "Sam"));
+  },
+  async "share-the-run"(app) {
+    ["sheets", "shorts", "camera"].forEach(id => { app.find(id).assignedTo = "Alex"; });
+    await app.refresh();
+    await app.page.locator("text=Alex is taking these").waitFor();
+    await app.page.locator(showCodes, { hasText: "Show all " + (UPS_COUNT - 3) + " codes" }).waitFor();
+  },
+  async "other-store"(app) {
+    await app.tap("[data-pick-place=FedEx]");
+    await checkMainButton(app);
+    await checkScreen(app);
+    await app.tap(showCodes);
+    await checkCounter(app);
+    await app.waitForTitle("Sleeping pad");
+  },
+  async "undo-counter"(app) {
+    await app.tap(showCodes);
+    const first = await app.title();
+    await app.tap("#store-done-button");
+    await savedStatus(app, "camera", "returned");
+    app.taps = 0;
+    await app.tap("text=Undo last");
+    await app.waitForTitle(first);
+    await savedStatus(app, "camera", "toReturn");
   },
   async "undo"(app) {
-    await carryOut["mark-returned"](app);
+    await app.tap(showCodes);
+    await app.tap("#store-done-button");
+    await app.tap("#store-exit-button");
+    await app.waitForTitle("1 of " + UPS_COUNT + " handed over");
+    await checkScreen(app);
+    await app.tap("text=Done");
     app.taps = 0;
-    await app.tap("[data-undo-returned=jacket]");
-    await app.waitFor("back on the list", () => app.find("jacket").status === "toReturn");
-    await app.waitForTitle("Next: Whole Foods");
+    await app.tap("[data-undo-returned=camera]");
+    await savedStatus(app, "camera", "toReturn");
+  },
+  async "late"(app) {
+    await app.tap("[data-open-return=camera]");
+    await checkScreen(app);
+    await app.tap("text=I'm keeping it");
+    await savedStatus(app, "camera", "kept");
   },
   async "add-return"(app) {
     await app.tap("#menu >> text=Add");
@@ -157,61 +237,109 @@ const carryOut = {
     await app.tap("text=Next");
     await checkScreen(app);
     await app.tap("text=Save return");
-    await app.page.locator("#return-list >> text=Blue mug").waitFor();
+    await app.page.locator("#pile >> text=Blue mug").waitFor();
     await app.waitFor("saved", () => app.sheet.returns.some(record => record.itemName === "Blue mug" && record.dropOffPlace === "Same store"));
   },
   async "add-code"(app) {
-    await app.tap("[data-open-return=boots]");
-    await app.tap("text=Add the code");
+    await app.page.locator("[data-pick-place=FedEx]").click();   // finding the pile is the "other-store" job
+    await app.tap("[data-edit-step=picture][data-return-id=comforter]");
     await checkScreen(app);
     await app.page.setInputFiles("#code-image-input", samplePicture());
     app.taps += 1;                                              // choosing the picture
     await app.page.locator("#save-return-button:enabled").waitFor();
     await app.tap("text=Save changes");
-    await codeIsShowing(app);
-    if (!app.find("boots").codeImageFileId) throw new Error("the picture wasn't saved");
+    await app.waitFor("the picture is saved", () => app.find("comforter").codeImageFileId);
+  },
+  async "add-store"(app) {
+    await app.tap('[data-pick-place="Drop-off not set"]');
+    await checkScreen(app);
+    await app.tap("text=Pick store");
+    await checkScreen(app);
+    await app.tap("#drop-off-chips >> text=UPS Store");
+    await app.tap("text=Save changes");
+    await app.waitFor("saved", () => app.find("charger").dropOffPlace === "UPS Store");
   },
   async "refund"(app) {
     await app.tap("#menu >> text=Refunds");
     await checkScreen(app);
     await app.tap("[data-refund-arrived=lamp]");
-    await app.waitFor("refunded", () => app.find("lamp").status === "refunded");
+    await savedStatus(app, "lamp", "refunded");
   },
   async "edit"(app) {
-    await app.tap("[data-open-return=tripod]");
+    await app.tap("[data-open-return=sheets]");
     await checkScreen(app);
-    await app.tap("text=Edit");
+    await app.tap("#detail-actions >> text=Edit");
     await checkScreen(app);
     await app.tap("[data-answer-step=order]");
     await app.page.fill("#notes-input", "Keep the box");
     await checkScreen(app);
     await app.tap("text=Done");
     await app.tap("text=Save changes");
-    await app.waitForTitle("Phone tripod");
-    await app.waitFor("the note is saved", () => app.find("tripod").notes === "Keep the box");
+    await app.waitForTitle("Queen sheet set");
+    await app.waitFor("the note is saved", () => app.find("sheets").notes === "Keep the box");
   },
   async "keep"(app) {
-    await app.tap("[data-open-return=tripod]");
+    await app.tap("[data-open-return=sheets]");
     await app.tap("#detail-more summary");
     await app.tap("text=I'm keeping it");
-    await app.waitFor("kept", () => app.find("tripod").status === "kept");
+    await savedStatus(app, "sheets", "kept");
   },
   async "surprise"(app) {
-    if ((await app.page.locator("#place-return").innerText()).includes("Board game")) throw new Error("the surprise is named on the main list");
-    await app.tap("[data-open-surprises]");
-    await checkScreen(app);
-    await app.tap("#surprises-list [data-open-return=game]");
-    await codeIsShowing(app);
+    const isNamed = async () => (await app.page.locator("body").innerText()).includes("Board game");
+    if (await isNamed()) throw new Error("the surprise is named on the list");
+    await app.tap(".tick:has([data-tick=game])");
+    await app.tap(showCodes);
+    await checkCounter(app);
+    if (await isNamed()) throw new Error("the surprise is named at the counter");
+    if (app.find("game").assignedTo) throw new Error("ticking a surprise left this phone");
   },
   async "no-signal"(app) {
     app.sheet.hasSignal = false;
-    await app.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await app.refresh();
     await app.page.locator("#sync-problem").waitFor();
     await checkScreen(app);
-    await app.tap("#next-card .app-button--next");
-    await codeIsShowing(app);
+    await checkMainButton(app);
+    await app.tap(showCodes);
+    await checkCounter(app);
+    await app.tap("#store-done-button");
+    await app.tap("#store-done-button");
+    await app.tap("#store-exit-button");
+    await app.waitForTitle("2 of " + UPS_COUNT + " handed over");
+    if (app.find("camera").status !== "toReturn") throw new Error("saved without a signal");
+    // Closing the app doesn't lose them.
+    await app.page.reload();
+    await app.page.waitForSelector("#pile .app-row");
+    app.sheet.hasSignal = true;
+    await app.refresh();
+    await savedStatus(app, "camera", "returned");
+    await app.waitFor("both caught up", () => app.sheet.returns.filter(record => record.status === "returned").length === 3);
+    await app.page.locator("#sync-problem").waitFor({ state: "hidden" });
   }
 };
+
+/** The first screen with any number of returns: its button in reach, nothing spilling, and most of the space for the list. */
+async function checkListSizes(browser, address) {
+  let failures = 0;
+  for (const screenName of ["phone", "smallPhone", "computer"]) {
+    for (const size of [0, 1, 5, 15, 30]) {
+      const samples = sampleReturns().filter(record => record.status === "toReturn");
+      const returns = Array.from({ length: size }, (_, index) => ({ ...samples[index % samples.length], id: "sample-" + index }));
+      const { app, close } = await openApp(browser, address, screenName, "light", returns);
+      let problem = "";
+      try {
+        await checkScreen(app);
+        await checkMainButton(app);
+        const rows = await app.page.locator("#pile .pile-row").evaluateAll((all, menuHeight) => all.filter(row => row.getBoundingClientRect().bottom <= window.innerHeight - menuHeight - 72).length, app.menuHeight);
+        const wanted = Math.min(screenName === "smallPhone" ? 4 : 7, await app.page.locator("#pile .pile-row").count());
+        if (rows < wanted) problem = "only " + rows + " returns fit on the first screen";
+      } catch (error) { problem = error.message.split("\n")[0]; }
+      if (problem) failures += 1;
+      console.log((problem ? "FAIL  " : "pass  ") + screenName + ": first screen with " + size + " returns" + (problem ? ". " + problem : ""));
+      await close();
+    }
+  }
+  return failures;
+}
 
 async function main() {
   const missing = Object.keys(jobsById).filter(id => !carryOut[id]);
@@ -237,7 +365,8 @@ async function main() {
       await close();
     }
   };
-  await Promise.all([onOneScreen("phone", "light"), onOneScreen("phone", "dark"), onOneScreen("computer", "light"), onOneScreen("computer", "dark")]);
+  await Promise.all([onOneScreen("phone", "light"), onOneScreen("phone", "dark"), onOneScreen("computer", "light"), onOneScreen("computer", "dark"),
+    onOneScreen("smallPhone", "light"), checkListSizes(browser, address).then(count => { failures += count; })]);
   await browser.close();
   server.close();
   console.log(failures ? "\n" + failures + " failed" : "\nEvery job can be done.");
