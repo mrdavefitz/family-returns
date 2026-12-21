@@ -36,7 +36,9 @@
     /* ---- Neutrals: the page, sunk fills and lines lean slightly toward the teal accent; ink stays warm ---- */
     --ground: #eef2f1;              /* 60%: page background */
     --surface: #ffffff;             /* 30%: cards and raised controls */
-    --surface-sunk: #e3e8e8;        /* recessed: tracks, segmented controls, off tiles, secondary buttons */
+    --surface-sunk: #e3e8e8;        /* recessed: tracks, segmented controls, off tiles */
+    --secondary-fill: #e3e8e8;      /* secondary buttons: the sunk fill in day (P-0007) */
+    --selected-fill: #ffffff;       /* the chosen segment of a segmented control: white in day (P-0010) */
     --ink: #18161a;                 /* text, icons, primary button fill, single-series chart marks */
     --ink-muted: #625d64;           /* labels and secondary text (5.9:1 on ground) */
     --ink-faint: #a8a3a9;           /* decorative only: empty ticks, axis lines. Never text. */
@@ -89,6 +91,8 @@
     --ground: #0c0f0f;
     --surface: #141818;
     --surface-sunk: #0f1212;
+    --secondary-fill: #222a2a;      /* secondary buttons: a step above --surface so they show on the ground and on cards (P-0007) */
+    --selected-fill: #222a2a;       /* the chosen segment: a step above the sunk track so night shows which one is on (P-0010) */
     --ink: #efecef;
     --ink-muted: #a59fa6;
     --ink-faint: #4a454b;
@@ -165,7 +169,7 @@
 /* Follow the operating system theme when the page sets none. */
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme]) {
-        --ground: #0c0f0f; --surface: #141818; --surface-sunk: #0f1212; --ink: #efecef; --ink-muted: #a59fa6; --ink-faint: #4a454b; --divider: #222827;
+        --ground: #0c0f0f; --surface: #141818; --surface-sunk: #0f1212; --secondary-fill: #222a2a; --selected-fill: #222a2a; --ink: #efecef; --ink-muted: #a59fa6; --ink-faint: #4a454b; --divider: #222827;
         --rail: #0b0a0c; --on-rail: #8d878e; --rail-active: #2a262b; --on-rail-active: #ffffff;
         --accent: #4ac8ba; --on-accent: #18161a; --accent-strong: #4ac8ba; --on-accent-strong: #18161a; --accent-tint: #072a26; --accent-deep: #a1dfd6;
         --caution-tint: #2f210c; --caution: #ebb353; --caution-deep: #eec78a; --fault-tint: #431613; --fault: #ff655a; --fault-deep: #ffb1a6; --healthy: #6fc884;
@@ -366,7 +370,7 @@ button { cursor: pointer; }
 .ui-button--accent { background: var(--accent-strong); color: var(--on-accent-strong); box-shadow: var(--shadow-lit-accent); }
 .ui-button--accent:active { translate: 0 1px; box-shadow: var(--shadow-pressed); }
 /* Secondary: flat sunk fill, shrinks slightly on press. */
-.ui-button--secondary { background: var(--surface-sunk); color: var(--ink); }
+.ui-button--secondary { background: var(--secondary-fill); color: var(--ink); }
 .ui-button--secondary:active { transform: scale(0.97); }
 /* Quiet: text-only, for tertiary actions such as Dismiss. */
 .ui-button--quiet { background: transparent; color: var(--ink-muted); }
@@ -374,15 +378,26 @@ button { cursor: pointer; }
 .ui-button--small { min-height: 36px; padding: var(--space-8) var(--space-16); font-size: 13px; }
 .ui-button:disabled { background: var(--surface-sunk); color: var(--ink-muted); box-shadow: none; cursor: not-allowed; translate: none; transform: none; }
 
+/* ---- Phone tab bar (P-0008): the rail's places along the bottom, under 600 px ---- */
+.ui-tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface); box-shadow: var(--shadow-raised); padding: var(--space-4) var(--space-8) calc(env(safe-area-inset-bottom, 0px) + var(--space-8)); }
+.ui-tabbar__item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); min-height: 52px; min-width: 0; color: var(--ink-muted); text-decoration: none; font: 500 14px/1.2 var(--font-sans); border-radius: var(--radius-12); transition: transform var(--duration-press) var(--ease-out); }
+.ui-tabbar__item[aria-current="page"] { color: var(--ink); }
+.ui-tabbar__icon { width: 48px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); }
+.ui-tabbar__item[aria-current="page"] .ui-tabbar__icon { background: var(--surface-sunk); }
+.ui-tabbar__label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--space-4); }
+.ui-tabbar__item:active { transform: scale(0.97); }
+.ui-tabbar__badge { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 16px; height: 16px; padding: 0 var(--space-4); border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font: 600 11px/16px var(--font-sans); text-align: center; }
+@media (min-width: 600px) { .ui-tabbar { display: none; } }
+
 /* ---- Segmented control: ranges and modes ---- */
 .ui-segmented { display: inline-flex; background: var(--surface-sunk); border-radius: var(--radius-12); padding: var(--space-4); box-shadow: var(--shadow-sunk); }
 .ui-segmented button {
     border: 0; background: transparent; color: var(--ink-muted);
-    font: 500 13px/1 var(--font-sans);
+    font: 500 14px/1 var(--font-sans);
     min-height: 32px; padding: var(--space-8) var(--space-16);
     border-radius: var(--radius-8);
 }
-.ui-segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-raised); }
+.ui-segmented button[aria-pressed="true"] { background: var(--selected-fill); color: var(--ink); box-shadow: var(--shadow-raised); }
 
 /* ---- Pills: status words. Healthy is quiet; only problems get fills. ---- */
 .ui-pill { display: inline-flex; align-items: center; gap: var(--space-8); font: 500 12px/1 var(--font-sans); border-radius: var(--radius-pill); padding: var(--space-4) var(--space-8); white-space: nowrap; }
@@ -506,7 +521,8 @@ button { cursor: pointer; }
     font-size: 16px;   /* 16px stops phones zooming in */
 }
 .ui-input::placeholder { color: var(--ink-muted); }
-.ui-input[aria-invalid="true"] { background: var(--fault-tint); }
+.ui-input--caution, .ui-select--caution { background: var(--caution-tint); }   /* empty but should be filled (P-0011) */
+.ui-input[aria-invalid="true"], .ui-select[aria-invalid="true"] { background: var(--fault-tint); }   /* after caution, so a wrong value wins */
 .ui-switch { position: relative; width: 44px; height: 28px; border: 0; border-radius: var(--radius-pill); background: var(--surface-sunk); box-shadow: var(--shadow-sunk); padding: 0; }
 .ui-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-raised); transition: translate var(--duration-press) var(--ease-out); }
 .ui-switch[aria-checked="true"] { background: var(--ink); }

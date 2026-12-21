@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.6.0 — 2026-12-21
+- New: rules for apps people use, in `spec/APPS.md`. The job comes first, buttons look like buttons, one menu with words, everything else is put away, and no screen is done until its jobs have been carried out. Dashboards keep `RULES.md` alone.
+- New stylesheet `dist/apps.css` with the app menu, buttons, choices, rows, folds and notices, and a reference page `reference/app-components.html`.
+- Sync takes `--kind app`, remembers it, and adds the app rules to that app's `CLAUDE.md`. Apps that don't set it change nothing.
+- Coming from an older version, run the sync twice, or run it from a clone of this repo.
+
+## 3.5.0 — 2026-12-21
+- New state `.ui-input--caution` and `.ui-select--caution`: a box that is empty but should be filled takes the caution tint, with a caution line saying what is missing (P-0011, from Family Wishlist). RULES.md C4 allows it. A wrong value keeps the fault state, which now also covers `.ui-select`.
+- The components reference shows a caution line over an empty caution box in Forms.
+
+## 3.4.0 — 2026-12-11
+- New token `--selected-fill` for the chosen segment of `.ui-segmented` (P-0010, from Family Wishlist). In night it is `#222a2a`, a step above the sunk track, so you can see which option is on. Day is unchanged (white).
+- The components reference shows a segmented control on the ground as well as in a card.
+
+## 3.3.0 — 2026-12-11
+- New component `.ui-tabbar`: a bottom tab bar on phones with the rail's places (Home first, at most five, the last "More"), 14 px labels, and the teal Needs you badge on Home (P-0008, from Family Wishlist). RULES.md L1 and C3 allow it.
+- Segmented control text goes from 13 px to 14 px so grandparents can read it (P-0009, from Family Wishlist).
+- The components reference shows the tab bar (normal and worst case) and a four-option segmented control.
+
+## 3.2.0 — 2026-12-11
+- New token `--secondary-fill` for secondary buttons (P-0007, from Family Wishlist; Return Center hit the same thing). In night it is `#222a2a`, a step above `--surface`, so secondary buttons show on the ground and on cards. Day is unchanged.
+- The components reference shows a secondary button on the ground as well as on a card.
+
 ## 3.1.0 — 2026-12-08
 - Accent changes from magenta to teal. Teal still means "your turn" and nothing else.
 - Due soon (caution) changes from orange to amber.

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App components · UI/UX Standard v3</title>
+<link rel="stylesheet" href="../dist/standard.css">
+<link rel="stylesheet" href="../dist/apps.css">
+<style>
+  /* Specimen layout only: a phone-width column, clear of the menu. */
+  .page { box-sizing: border-box; max-width: 480px; margin-inline: auto; padding: var(--space-24) var(--space-16); display: grid; gap: var(--space-16); }
+  .page::after { content: ""; height: var(--menu-height); }
+  .flush { padding: 0; gap: 0; }
+  .note { padding: 0 var(--space-16) var(--space-16); }
+  .page p { margin: 0; }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1 class="app-title">Next: Whole Foods</h1>
+  <section class="ui-card">
+    <p>The next step, its one solid button, and the other actions.</p>
+    <button type="button" class="app-button app-button--next">Show code at the counter</button>
+    <button type="button" class="app-button">Add the code</button>
+    <button type="button" class="app-button" disabled>Not available</button>
+    <button type="button" class="app-button app-button--fault">Delete</button>
+  </section>
+  <button type="button" class="app-button">Tinted, on the page</button>
+  <section>
+    <span class="app-label">Bought from</span>
+    <div class="app-choices"><button type="button" aria-pressed="true">Target</button><button type="button" aria-pressed="false">Amazon</button><button type="button" aria-pressed="false">Kohl's</button><button type="button" aria-pressed="false">Other</button></div>
+  </section>
+  <section><label class="app-label" for="item">Item</label><input class="app-input" id="item" placeholder="Blue rain jacket"></section>
+  <section class="ui-card flush">
+    <button type="button" class="app-row"><span><b>Rain jacket, size M</b><small class="app-warn">By Wed, Dec 23, 2 days left</small><small>From Amazon</small></span></button>
+    <button type="button" class="app-row"><span><b>Phone case</b><small class="app-late">3 days late, it was due Fri, Dec 18</small></span></button>
+  </section>
+  <section class="app-notice"><p>The refund for Table lamp is late.</p><button type="button" class="app-button">See refunds</button></section>
+  <section class="app-notice app-notice--fault"><p>Delete this for everyone?</p><button type="button" class="app-button">Cancel</button></section>
+  <section class="app-notice app-notice--plain"><p>These are examples.</p><button type="button" class="app-button">Leave examples</button></section>
+  <button type="button" class="app-button" aria-pressed="true">Alerts<span class="app-switch" aria-hidden="true"></span></button>
+  <details class="ui-card flush app-fold"><summary>More</summary><p class="note">Rare actions go here.</p></details>
+</main>
+<nav class="app-menu" aria-label="Menu">
+  <button type="button" class="app-menu__item" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Zm0 0L12 12l9-4.5M12 12v9"/></g></svg><span>To return</span></button>
+  <button type="button" class="app-menu__item"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></g></svg><span>Add</span></button>
+  <button type="button" class="app-menu__item"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></g></svg><span>Refunds</span><span class="app-menu__count">1</span></button>
+  <button type="button" class="app-menu__item"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></g></svg><span>Settings</span></button>
+</nav>
+<script>
+  const theme = new URLSearchParams(location.search).get("theme");
+  if (theme) { document.documentElement.dataset.theme = theme; }
+</script>
+</body>
+</html>

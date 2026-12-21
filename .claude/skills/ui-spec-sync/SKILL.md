@@ -5,7 +5,7 @@ description: Re-sync this app to the newest released UI spec (or a given version
 
 # Sync this app to the UI spec
 
-1. Run from the app root: `node ui-spec/tools/sync.mjs` (add `--version X.Y.Z` only if Dave names a version).
+1. Run from the app root: `node ui-spec/tools/sync.mjs` (add `--version X.Y.Z` only if Dave names a version). Coming from a version before 3.6.0, run it twice: the first run updates the sync itself, the second brings `spec/APPS.md`.
 2. Read the output:
    - **What changed in the spec:** apply anything that affects existing screens.
    - **Your proposals:** for each **approved** one, build it now from the new spec classes and remove its `ui-spec-pending: P-xxxx` markers. For each **rejected** one, keep the existing pattern, remove the markers, and follow the reason given.
