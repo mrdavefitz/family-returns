@@ -35,7 +35,7 @@ p { margin: 0; }
 .ui-group__head .ui-icon svg { width: 20px; height: 20px; }
 .trip__head { justify-content: space-between; gap: var(--space-16); padding: var(--space-8) var(--space-16); }
 .trip__head h5 { margin: 0; font: 600 16px/1.3 var(--font-display); overflow-wrap: anywhere; }
-.trip__head .app-button { flex: none; }
+.trip__head .app-button { flex: none; background: var(--action-soft-on-tint); }
 .row-list, .fold-list, .settings-list { padding: 0; gap: 0; }
 .ui-group__section .app-row + .app-row, .row-list > * + *, .fold-list > * + *, .settings-list > * + * { border-top: 1px solid var(--divider); }
 .line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-8) var(--space-8) var(--space-8) 0; }
