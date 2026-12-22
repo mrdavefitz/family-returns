@@ -322,7 +322,7 @@ const carryOut = {
     await savedStatus(app, "camera", "kept");
   },
   async "add-return"(app) {
-    await app.tap("#menu >> text=Add");
+    await app.tap("[data-go-place=add]");
     await checkScreen(app);
     await app.tap("text=No code yet, skip");
     await app.page.fill("#item-name-input", "Blue mug");

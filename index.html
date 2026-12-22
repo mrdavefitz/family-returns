@@ -12,23 +12,25 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=26">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=26">
-<link rel="stylesheet" href="styles.css?v=26">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=27">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=27">
+<link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body>
 
-<!-- The one menu: along the bottom on a phone, down the left on a computer. Same four places, same order. -->
+<!-- The one menu: along the bottom on a phone, down the left on a computer. Same three places, same order. -->
 <nav class="app-menu" id="menu" aria-label="Menu">
   <button type="button" class="app-menu__item" data-place="return" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Zm0 0L12 12l9-4.5M12 12v9"/></g></svg><span>To return</span></button>
-  <button type="button" class="app-menu__item" data-place="add"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></g></svg><span>Add</span></button>
   <button type="button" class="app-menu__item" data-place="refunds"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></g></svg><span>Refunds</span><span class="app-menu__count" id="refunds-count" hidden></span></button>
   <button type="button" class="app-menu__item" data-place="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></g></svg><span>Settings</span></button>
 </nav>
 
 <!-- To return: one pile for each store, with its one button always in reach above the menu. -->
 <main class="place" id="place-return"><div class="page page--wide">
-  <h1 class="app-title" id="next-title">To return</h1>
+  <div class="title-row">
+    <h1 class="app-title" id="next-title">To return</h1>
+    <button type="button" class="app-button" id="add-button" data-go-place="add" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></g></svg>Add</button>
+  </div>
   <div class="app-notice" id="sync-problem" role="status" hidden></div>
   <div class="return-columns">
     <div class="stack">
@@ -226,7 +228,7 @@
 
 <div role="status"><div class="ui-toast toast" id="toast" hidden><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div></div>
 
-<script src="qrcode.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="qrcode.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

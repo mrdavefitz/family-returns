@@ -98,7 +98,7 @@ async function openPhone(browser, address, sheet, person, beforeOpening = async 
     waitForToast: words => page.locator("#toast-text", { hasText: words }).waitFor(),
     async open(returnId) { await phone.tap("[data-open-return=" + returnId + "]"); },
     async addReturn(itemName) {
-      await phone.tap("#menu >> text=Add");
+      await phone.tap("[data-go-place=add]");
       await phone.tap("text=No code yet, skip");
       await page.fill("#item-name-input", itemName);
       await phone.tap("#save-return-button");
@@ -306,7 +306,7 @@ const situations = {
   },
   async "A return added with no signal is sent once, later"({ sheet, sam }) {
     sam.signal.isOn = false;
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.tap("text=No code yet, skip");
     await sam.page.fill("#item-name-input", "Red scarf");
     await sam.tap("#store-name-chips >> text=Target");
@@ -720,7 +720,7 @@ const situations = {
     await sam.page.locator("#store-content h1 >> text=Board game").waitFor();
   },
   async "A half-filled return survives a restart, with its picture"({ sheet, sam }) {
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.page.setInputFiles("#code-image-input", samplePicture());
     await sam.page.locator("#save-return-button:enabled", { hasText: "Next" }).waitFor();
     await sam.tap("#save-return-button");
@@ -733,7 +733,7 @@ const situations = {
     await until("on the Sheet with its picture", () => sheet.all().some(record => record.itemName === "Red scarf" && sheet.files[record.codeImageFileId]));
     await sam.page.locator("#unfinished-notice").waitFor({ state: "hidden" });
     // Thrown away means gone, and going back with nothing filled in leaves no notice.
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.tap("text=No code yet, skip");
     await sam.page.fill("#item-name-input", "Mistake");
     await sam.page.reload();
@@ -746,7 +746,7 @@ const situations = {
     sheet.answer(JSON.stringify({ key: "sample", action: "save", returnRecord: { id: "mug", codeText: "", codeFormat: "", updatedAt: Date.now() + 1000 }, changedFields: ["codeText", "codeFormat", "updatedAt"] }));
     await sam.refresh();
     await sam.page.locator("#pile [data-edit-step=picture][data-return-id=mug]").waitFor();
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.tap("text=No code yet, skip");
     await sam.page.fill("#item-name-input", "Red scarf");
     await sam.page.evaluate(async () => {
@@ -1105,7 +1105,7 @@ const situations = {
   },
   async "Disconnecting leaves nothing behind, also not the pictures"({ sam }) {
     const kept = () => keptPictures(sam);
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.page.setInputFiles("#code-image-input", samplePicture());
     await sam.page.locator("#save-return-button:enabled", { hasText: "Next" }).waitFor();
     await until("a picture is kept", async () => await kept() > 0);
