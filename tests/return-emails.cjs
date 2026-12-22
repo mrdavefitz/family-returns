@@ -82,6 +82,21 @@ const target = (subject, ...lines) => email(subject, ["Order # 902000111222", ..
 /** What the list says about the jacket after these emails. */
 const jacketAfter = (changes, ...emails) => listAfter(emails, { returns: [jacket(changes)] }).all();
 
+/** Unclear emails that come in while Sam's Gmail is watched, with these returns on the list. */
+const askedAfter = (returns, ...emails) => {
+  const sheet = createStandInSheet({ returns, gmail: [], phones: [["Sam", "https://push.example/sam", "", "", ""]], gmailOwner: "Sam" });
+  emails.forEach(next => { sheet.gmail.push(next); sheet.run("checkGmailForReturns()"); });
+  if (sheet.problems.length) throw new Error("script problems: " + sheet.problems.join("; "));
+  sheet.pokes.length = 0;
+  return sheet;
+};
+const questionsFor = (sheet, person) => sheet.answer(JSON.stringify({ key: "sample", action: "list", person })).questions;
+let answersGiven = 0;
+const answer = (sheet, question, words) => {
+  const result = sheet.answer(JSON.stringify({ key: "sample", action: "save", person: "Sam", changes: [{ changeId: "answer" + answersGiven, id: question.id, by: "Sam", madeAt: Date.now() + (answersGiven += 1) * 1000, isAnswer: true, answer: words }] }));
+  mustBe("no error", (result.results || [{ error: result.error }]).map(one => one.error || ""), [""]);
+};
+
 const situations = {
   "A started return goes on the list with its name, place, date, amount, packing and code"() {
     const sheet = listAfter([started({ id: "first" })]);
@@ -705,6 +720,97 @@ const situations = {
     Object.assign(sheet.calendar, { old: { title: "Return: Tea pot (Amazon)", date: dateText(5), description: text }, trip: { title: "Return: library books", date: dateText(5), description: "" }, call: { title: "Dentist", date: dateText(5), description: text } });
     sheet.run("catchUpFromSavedEmails()");
     mustBe("left", Object.values(sheet.calendar).map(event => event.title).sort(), ["Dentist", "Return: Copper Kettle 2 Quart (Amazon)", "Return: library books"]);
+  },
+  "An email that says something about money, but not whether it came, is a question for its owner only"() {
+    const lamp = { ownedBy: "Sam", status: "returned", returnedOn: dateText(-3) };
+    const sheet = askedAfter([jacket(lamp)], target("Update on your return", "A credit has been arranged for your order."));
+    const [question, ...others] = questionsFor(sheet, "sam");
+    mustBe("the question", [others.length, question.kind, question.returnIds, question.storeName, question.sentence, question.sentOn], [0, "money", ["jacket"], "Target", "A credit has been arranged for your order.", dateText(0)]);
+    mustSay("the email opens", sheet.answer(JSON.stringify({ key: "sample", action: "emailCopy", fileId: question.emailCopyFileId })).html, /A credit has been arranged/);
+    mustBe("the other phone", questionsFor(sheet, "Alex"), []);
+    mustBe("a phone without a name", questionsFor(sheet, ""), []);
+    mustBe("the return itself", statuses(sheet), ["returned"]);
+    sheet.run("recheckRecentEmails()");
+    mustBe("read again", questionsFor(sheet, "Sam").length, 1);
+    answer(sheet, question, "notYet");
+    mustBe("not yet", [questionsFor(sheet, "Sam"), statuses(sheet)], [[], ["returned"]]);
+    sheet.run("recheckRecentEmails()");
+    mustBe("answered, then read again", questionsFor(sheet, "Sam"), []);
+    answer(sheet, question, "");
+    mustBe("taken back", questionsFor(sheet, "Sam").length, 1);
+    answer(sheet, question, "charged");
+    mustSay("charged", sheet.find("jacket").storeNews, /^Target charged you for this\. If you handed it over/);
+    mustBe("nobody is alerted about their own answer", sheet.pokes, []);
+    answer(sheet, question, "");
+    mustBe("charged, taken back", [sheet.find("jacket").storeNews, sheet.find("jacket").status, sheet.find("jacket").refundAmount, questionsFor(sheet, "Sam").length], ["", "returned", "60.00", 1]);
+    sheet.answer(JSON.stringify({ key: "sample", action: "save", person: "Alex", changes: [{ changeId: "x", id: question.id, by: "Alex", madeAt: Date.now() + 9e6, isAnswer: true, answer: "ignore" }] }));
+    mustBe("somebody else can't answer it", questionsFor(sheet, "Sam").length, 1);
+  },
+  "A question goes by itself when the store says it plainly, or you say so"() {
+    const lamp = jacket({ ownedBy: "Sam", status: "returned", returnedOn: dateText(-3) });
+    const unclear = () => target("Update on your return", "A credit has been arranged for your order.");
+    mustBe("refunded", questionsFor(askedAfter([lamp], unclear(), target("Your refund", "We have issued your refund of $60.00.")), "Sam"), []);
+    mustBe("two unclear emails", questionsFor(askedAfter([lamp], unclear(), unclear()), "Sam").length, 1);
+    const sheet = askedAfter([lamp], unclear());
+    change("jacket", { status: "refunded", refundedOn: dateText(0) })(sheet);
+    mustBe("marked by hand", questionsFor(sheet, "Sam"), []);
+    const early = askedAfter([jacket({ ownedBy: "Sam" })], unclear());
+    mustBe("not handed over yet", questionsFor(early, "Sam"), []);
+    change("jacket", { status: "returned", returnedOn: dateText(0) })(early);
+    mustBe("handed over since", questionsFor(early, "Sam").length, 1);
+    sheet.answer(JSON.stringify({ key: "sample", action: "delete", id: "jacket" }));
+    mustBe("deleted", questionsFor(sheet, "Sam"), []);
+  },
+  "What a store plainly says, promises or always writes is never asked about"() {
+    const lamp = jacket({ ownedBy: "Sam", status: "returned", returnedOn: dateText(-3) });
+    [["Update on your return", "Your refund will be issued in 3 to 5 days."], ["Update on your return", "Once we receive your item, a refund is sent."], ["Update on your return", "Refund method"], ["Update on your return", "View your refund status"],
+      ["Update on your return", "Has your money arrived?"], ["Update on your return", "Free returns on every order you paid for."], ["We received your return", "Thank you."], ["How was your return?", "We'd love your feedback."],
+      ["Update on your return", "We have not issued your refund."], ["Update on your return", "Your return is on its way to us."], ["Update on your return", "We're looking into it."]
+    ].forEach(([subject, line]) => mustBe(subject + ": " + line, questionsFor(askedAfter([lamp], target(subject, line)), "Sam"), []));
+  },
+  "An email about a return that isn't on the list is asked about, and Yes adds it"() {
+    const shoes = () => email("Update on your return", ["Your request for order 1001 is being handled.", "Shoe size 9"], { from: "Shoe Barn <help@shoebarn.example>", id: "shoes" });
+    const sheet = askedAfter([], shoes());
+    const [question] = questionsFor(sheet, "Sam");
+    mustBe("the question", [question.kind, question.returnIds, question.storeName, question.sentence, sheet.all().length], ["new", [], "Shoe Barn", "Your request for order 1001 is being handled.", 0]);
+    const filesBefore = Object.keys(sheet.files).length;
+    answer(sheet, question, "add");
+    answer(sheet, question, "add");
+    mustBe("on the list", sheet.all().map(record => [record.id, record.itemName, record.storeName, record.orderNumber, record.ownedBy, record.status, Boolean(record.emailCopyFileId)]), [["gmail-shoes", "Return from Shoe Barn (check the email)", "Shoe Barn", "1001", "Sam", "toReturn", true]]);
+    mustBe("one copy of its email", Object.keys(sheet.files).length, filesBefore + 1);
+    sheet.answer(JSON.stringify({ key: "sample", action: "delete", id: "gmail-shoes" }));
+    sheet.run("recheckRecentEmails()");
+    mustBe("deleted, then read again", [sheet.all(), questionsFor(sheet, "Sam")], [[], []]);
+    const ignored = askedAfter([], shoes());
+    answer(ignored, questionsFor(ignored, "Sam")[0], "ignore");
+    ignored.run("checkOlderEmails()");
+    mustBe("ignored", [ignored.all(), questionsFor(ignored, "Sam")], [[], []]);
+  },
+  "Nobody is asked about emails that aren't about something you bought, or that settle themselves"() {
+    [["Update on your return", ["Your tax return for order 1001 is being handled."], "Taxes Inc <a@taxes.example>"], ["Your buyer started a return", ["Order 1001 is being handled."], "eBay <a@ebay.com>"], ["How was your return?", ["Rate order 1001."], "Shoe Barn <a@shoebarn.example>"],
+      ["Update on your return", ["Your return for order 1001 was cancelled."], "Shoe Barn <a@shoebarn.example>"], ["Update on your refund", ["Your refund of $20.00 for order 1001 was issued."], "Shoe Barn <a@shoebarn.example>"], ["Free returns", ["Order 1001 is being handled."], "Shoe Barn <a@shoebarn.example>"],
+      ["Update on your return", ["Somebody is looking at it."], "Shoe Barn <a@shoebarn.example>"], ["Fwd: Update on your return", ["Your request for order 1001 is being handled."], "Alex <alex@home.example>"], ["Your order is on its way", ["Order 1001. Easy returns."], "Shoe Barn <a@shoebarn.example>"]
+    ].forEach(([subject, lines, from]) => mustBe(from + ": " + subject, questionsFor(askedAfter([], email(subject, lines, { from })), "Sam"), []));
+    mustBe("old", questionsFor(askedAfter([], email("Update on your return", ["Your request for order 1001 is being handled."], { from: "Shoe Barn <a@shoebarn.example>", ago: 40 })), "Sam"), []);
+  },
+  "When an email fits two returns, the answer moves the one it is about"() {
+    const pair = [jacket({ ownedBy: "Sam" }), jacket({ id: "scarf", itemName: "Wool Scarf", refundAmount: "25.00", ownedBy: "Sam" })];
+    const sheet = askedAfter(pair, target("Your return was dropped off", "Your return was dropped off."));
+    const [question] = questionsFor(sheet, "Sam");
+    mustBe("the question", [question.kind, question.about, question.returnIds, question.sentence], ["which", "droppedOff", ["jacket", "scarf"], "Your return was dropped off."]);
+    answer(sheet, question, "scarf");
+    mustBe("the scarf", [statuses(sheet), questionsFor(sheet, "Sam")], [["toReturn", "returned"], []]);
+    answer(sheet, question, "");
+    mustBe("taken back", [statuses(sheet), questionsFor(sheet, "Sam").length], [["toReturn", "toReturn"], 1]);
+    answer(sheet, question, "jacket");
+    mustBe("the jacket", statuses(sheet), ["returned", "toReturn"]);
+    const none = askedAfter(pair, target("Your return was dropped off", "Your return was dropped off."));
+    answer(none, questionsFor(none, "Sam")[0], "none");
+    change("scarf", { status: "returned", returnedOn: dateText(0) })(none);
+    mustBe("none of these", [statuses(none), questionsFor(none, "Sam")], [["toReturn", "returned"], []]);
+    // A present of the other person's is never named.
+    const hidden = askedAfter([pair[0], { ...pair[1], ownedBy: "Alex", isSurprise: true }], target("Your return was dropped off", "Your return was dropped off."));
+    mustBe("a surprise", questionsFor(hidden, "Sam"), []);
   },
   "The second person's own script, set up with the connect link, sends their returns by itself"() {
     const vm = require("vm"), fs = require("fs"), path = require("path");

@@ -152,7 +152,90 @@ function mustBe(description, found, wanted) {
   if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(description + ": found " + JSON.stringify(found) + ", wanted " + JSON.stringify(wanted));
 }
 
+/** A store email that comes to Sam's Gmail now. */
+function emailComes(sheet, subject, line, id = "unclear") {
+  sheet.gmail.push({ id, sentAt: Date.now() - 1000, from: "Target <orders@target.com>", subject, html: "<div>Order # 902000111222</div><div>" + line + "</div>" });
+  sheet.run("checkGmailForReturns()");
+}
+/** The choice after the stores. */
+const UNCLEAR = "[data-pick-place]:has-text('Unclear email')";
+const RUG = { id: "rug", status: "returned", itemName: "Wool rug", storeName: "Target", orderNumber: "902000111222", dropOffPlace: "Same store", ownedBy: "Sam", refundAmount: "80.00", createdAt: 1 };
+const addToSheet = (sheet, record) => sheet.run("saveReturn(" + JSON.stringify(record) + ")");
+
 const situations = {
+  async "An unclear email is asked about on its owner's phone only, and one tap answers it"({ sheet, sam, alex }) {
+    addToSheet(sheet, { ...RUG, returnedOn: dateFromToday(-2) });
+    emailComes(sheet, "Update on your return", "A credit has been arranged for your order.");
+    await Promise.all([sam.refresh(), alex.refresh()]);
+    await sam.tap(UNCLEAR);
+    await sam.page.locator("text=Did the money for Wool rug come back?").waitFor();
+    mustBe("the other phone", await alex.page.locator(UNCLEAR).count(), 0);
+    await sam.tap("text=Open the email");
+    await sam.page.frameLocator("#email-frame").locator("text=A credit has been arranged").waitFor();
+    await sam.page.goBack();
+    await sam.tap("text=Yes, the refund arrived");
+    await until("refunded", () => sheet.find("rug").status === "refunded");
+    await sam.page.locator(UNCLEAR).waitFor({ state: "detached" });
+    await sam.page.locator('[data-pick-place="UPS Store"][aria-pressed=true]').waitFor();
+    await sam.tap("#toast-action");
+    await until("taken back", () => sheet.find("rug").status === "returned");
+    await sam.page.locator(UNCLEAR).waitFor();
+  },
+  async "An unclear email is answered with no signal, and taken back, and answered again"({ sheet, sam }) {
+    addToSheet(sheet, { ...RUG, returnedOn: dateFromToday(-2) });
+    emailComes(sheet, "Update on your return", "A credit has been arranged for your order.");
+    await sam.refresh();
+    await sam.tap(UNCLEAR);
+    sam.signal.isOn = false;
+    await sam.tap("text=No, they charged me");
+    await sam.waitForToast("Show the store your receipt");
+    mustBe("not asked any more", await sam.page.locator(UNCLEAR).count(), 0);
+    await sam.page.reload();
+    await sam.page.locator("#place-return .app-row").first().waitFor();
+    mustBe("nor after closing the app", await sam.page.locator(UNCLEAR).count(), 0);
+    sam.signal.isOn = true;
+    sam.signal.losesAnswerTo = "save";
+    await sam.refresh();
+    await until("charged", () => /^Target charged you for this/.test(sheet.find("rug").storeNews));
+    sam.signal.losesAnswerTo = "";
+    await sam.refresh();
+    await sam.nothingWaiting();
+    await sam.page.locator("text=Target charged you for Wool rug.").waitFor();
+    mustBe("charged once", JSON.parse(sheet.find("rug").storeProgress).emails.length, 1);
+  },
+  async "Undo brings the question back, also after the Sheet took the answer"({ sheet, sam }) {
+    addToSheet(sheet, { ...RUG, returnedOn: dateFromToday(-2) });
+    emailComes(sheet, "Update on your return", "A credit has been arranged for your order.");
+    await sam.refresh();
+    await sam.tap(UNCLEAR);
+    await sam.tap("text=Not yet");
+    await sam.nothingWaiting();
+    await sam.tap("#toast-action");
+    await sam.page.locator(UNCLEAR).waitFor();
+    await sam.nothingWaiting();
+    await sam.refresh();
+    await sam.page.waitForTimeout(300);
+    mustBe("still asked", await sam.page.locator(UNCLEAR).count(), 1);
+  },
+  async "An email about something new goes on the list for both when you say so"({ sheet, sam, alex }) {
+    emailComes(sheet, "Update on your return", "Your request is being handled.");
+    await sam.refresh();
+    await sam.tap(UNCLEAR);
+    await sam.tap("text=Yes, add it to the list");
+    await until("on the list", () => Boolean(sheet.find("gmail-unclear")));
+    await sam.page.locator(UNCLEAR).waitFor({ state: "detached" });
+    await alex.refresh();
+    await until("the other phone has it", () => alex.page.evaluate(() => localStorage.getItem("family-returns-cached-list").includes("gmail-unclear")));
+    mustBe("its owner", sheet.find("gmail-unclear").ownedBy, "Sam");
+  },
+  async "With nothing to drop off, the question is what the app opens on"({ sheet, sam }) {
+    sheet.all().filter(record => record.status === "toReturn").forEach(record => sheet.answer(JSON.stringify({ key: "sample", action: "delete", id: record.id })));
+    emailComes(sheet, "Update on your return", "Your request is being handled.");
+    await sam.refresh();
+    await sam.page.locator("text=Is this something to send back?").waitFor();
+    await sam.tap("text=No, ignore this email");
+    await sam.page.locator("text=Returns that come by email show up here").waitFor();
+  },
   async "One edits a return while the other hands it over"({ sheet, sam, alex }) {
     await sam.editNotes("tripod", "Keep the case");
     await alex.markReturned("tripod");
@@ -1304,7 +1387,7 @@ async function main() {
     const browser = await chromium.launch();
     while (waiting.length) {
       const [name, carryOut] = waiting.shift();
-      const sheet = createStandInSheet({ returns: sampleReturns() });
+      const sheet = createStandInSheet({ returns: sampleReturns(), gmailOwner: "Sam" });
       // The returns that start on the list have their reminders, as they would on the real calendar.
       sheet.run("readAllReturns().forEach(syncCalendarReminder)");
       let problem = "";

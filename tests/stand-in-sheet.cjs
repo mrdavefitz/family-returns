@@ -72,9 +72,10 @@ function isFoundBy(search, email) {
  * returns: a list of returns, or `rows`: the Returns tab as rows of text, header first.
  * files: { fileId: { type, bytes } } for pictures and email copies.
  * gmail: the emails in the pretend Gmail, oldest first: { id, threadId, sentAt, from, subject, html }.
+ * gmailOwner: the first name of the person whose Gmail that is.
  * appFolder: whose back end to run, normally this one.
  */
-function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail = [], appFolder = path.resolve(__dirname, "..") }) {
+function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail = [], gmailOwner = "", appFolder = path.resolve(__dirname, "..") }) {
   const tabs = { "Phones for alerts": new StandInTab("Phones for alerts", [["person", "pushAddress", "savedAt", "lastAlertAt", "lastResult"], ...phones]) };
   const savedFiles = { ...files };
   const properties = { HOUSEHOLD_KEY: "sample", SPREADSHEET_ID: "sample", PICTURE_FOLDER_ID: "pictures", EMAIL_COPY_FOLDER_ID: "emails" };
@@ -154,7 +155,8 @@ function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail
   /** Two phones, two watchers and a timer can all write at once, so a return is only ever written under the lock. */
   const mustBeLocked = () => { if (!isLocked) problems.push("the Returns tab was written without the lock"); };
   ["Code.gs", "GmailWatch.gs", "CalendarReminders.gs", "NobleP256.gs", "PhoneAlerts.gs"].forEach(name => {
-    const source = fs.readFileSync(path.join(appFolder, "apps-script", name), "utf8").replace('FAMILY_CALENDAR_ID_IN_CODE = ""', 'FAMILY_CALENDAR_ID_IN_CODE = "family"');
+    const source = fs.readFileSync(path.join(appFolder, "apps-script", name), "utf8").replace('FAMILY_CALENDAR_ID_IN_CODE = ""', 'FAMILY_CALENDAR_ID_IN_CODE = "family"')
+      .replace('PERSON_WHOSE_GMAIL_THIS_IS = ""', 'PERSON_WHOSE_GMAIL_THIS_IS = ' + JSON.stringify(gmailOwner));
     vm.runInContext(source, context, { filename: name });
   });
   const run = code => vm.runInContext(code, context);

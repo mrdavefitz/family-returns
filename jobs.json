@@ -18,6 +18,7 @@
     { "id": "box-up", "name": "Mark a return as boxed, with how to know the box", "result": "Everyone sees it is boxed, and the box is named with its code at the counter", "maxTaps": 2 },
     { "id": "take-group", "name": "Take everything that can just be dropped off", "result": "Only those codes are shown at the counter", "maxTaps": 3 },
     { "id": "refund", "name": "Say a refund arrived", "result": "The return is finished", "maxTaps": 2 },
+    { "id": "answer-email", "name": "Answer an unclear store email", "result": "The return is finished, and the next question or the next store is on screen", "maxTaps": 2 },
     { "id": "edit", "name": "Change a return", "result": "The change is saved for everyone", "maxTaps": 5 },
     { "id": "keep", "name": "Decide to keep something", "result": "It is off the list", "maxTaps": 3 },
     { "id": "surprise", "name": "Hand over a surprise", "result": "Its code is on screen, and its name was never on a list", "maxTaps": 2 },
