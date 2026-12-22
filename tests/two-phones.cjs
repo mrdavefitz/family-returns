@@ -65,7 +65,7 @@ function sampleReturns() {
 async function openPhone(browser, address, sheet, person, beforeOpening = async () => {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   // losesAnswerTo: the Sheet does what this action asks, and the phone never hears back.
-  const signal = { isOn: true, answerDelay: 20, listDelay: 0, losesAnswerTo: "", hangs: false, hangsOn: "", asked: [] };
+  const signal = { isOn: true, answerDelay: 20, listDelay: 0, losesAnswerTo: "", losesItAfter: 0, hangs: false, hangsOn: "", asked: [] };
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await context.route("https://script.google.com/**", async route => {
     if (!signal.isOn) { await route.abort(); return; }
@@ -73,7 +73,7 @@ async function openPhone(browser, address, sheet, person, beforeOpening = async 
     if (signal.hangs || JSON.parse(body).action === signal.hangsOn) return;
     signal.asked.push(JSON.parse(body).action);
     const answer = sheet.answer(body);
-    if (JSON.parse(body).action === signal.losesAnswerTo) { await route.abort(); return; }
+    if (JSON.parse(body).action === signal.losesAnswerTo) { await new Promise(resolve => setTimeout(resolve, signal.losesItAfter)); await route.abort(); return; }
     // The Sheet has answered; the answer takes a while to reach the phone.
     await new Promise(resolve => setTimeout(resolve, signal.answerDelay + (JSON.parse(body).action === "list" ? signal.listDelay : 0)));
     await route.fulfill({ json: answer, headers: { "access-control-allow-origin": "*" } }).catch(() => {});
@@ -98,7 +98,7 @@ async function openPhone(browser, address, sheet, person, beforeOpening = async 
     waitForToast: words => page.locator("#toast-text", { hasText: words }).waitFor(),
     async open(returnId) { await phone.tap("[data-open-return=" + returnId + "]"); },
     async addReturn(itemName) {
-      await phone.tap("#menu >> text=Add");
+      await phone.tap("[data-go-place=add]");
       await phone.tap("text=No code yet, skip");
       await page.fill("#item-name-input", itemName);
       await phone.tap("#save-return-button");
@@ -306,7 +306,7 @@ const situations = {
   },
   async "A return added with no signal is sent once, later"({ sheet, sam }) {
     sam.signal.isOn = false;
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.tap("text=No code yet, skip");
     await sam.page.fill("#item-name-input", "Red scarf");
     await sam.tap("#store-name-chips >> text=Target");
@@ -472,12 +472,16 @@ const situations = {
   },
   async "The answer got lost: a return deleted on the other phone doesn't come back"({ sheet, sam }) {
     sam.signal.losesAnswerTo = "save";
+    // The phone looks at the list again while the add is still waiting for its answer.
+    sam.signal.losesItAfter = 400;
     await sam.addReturn("Red scarf");
     await until("on the Sheet", () => sheet.all().some(record => record.itemName === "Red scarf"));
     sheet.answer(JSON.stringify({ key: "sample", action: "delete", id: sheet.all().find(record => record.itemName === "Red scarf").id }));
     sam.signal.losesAnswerTo = "";
     await sam.refresh();
     await sam.waitForToast("taken off the list on the other phone");
+    await sam.page.waitForTimeout(800);
+    mustBe("what it says once the add is done too", await sam.page.locator("#toast-text").textContent(), "Red scarf was taken off the list on the other phone");
     mustBe("rows", sheet.all().filter(record => record.itemName === "Red scarf").length, 0);
   },
   async "The answer got lost: Undo still works the first time"({ sheet, sam }) {
@@ -716,7 +720,7 @@ const situations = {
     await sam.page.locator("#store-content h1 >> text=Board game").waitFor();
   },
   async "A half-filled return survives a restart, with its picture"({ sheet, sam }) {
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.page.setInputFiles("#code-image-input", samplePicture());
     await sam.page.locator("#save-return-button:enabled", { hasText: "Next" }).waitFor();
     await sam.tap("#save-return-button");
@@ -729,7 +733,7 @@ const situations = {
     await until("on the Sheet with its picture", () => sheet.all().some(record => record.itemName === "Red scarf" && sheet.files[record.codeImageFileId]));
     await sam.page.locator("#unfinished-notice").waitFor({ state: "hidden" });
     // Thrown away means gone, and going back with nothing filled in leaves no notice.
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.tap("text=No code yet, skip");
     await sam.page.fill("#item-name-input", "Mistake");
     await sam.page.reload();
@@ -742,7 +746,7 @@ const situations = {
     sheet.answer(JSON.stringify({ key: "sample", action: "save", returnRecord: { id: "mug", codeText: "", codeFormat: "", updatedAt: Date.now() + 1000 }, changedFields: ["codeText", "codeFormat", "updatedAt"] }));
     await sam.refresh();
     await sam.page.locator("#pile [data-edit-step=picture][data-return-id=mug]").waitFor();
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.tap("text=No code yet, skip");
     await sam.page.fill("#item-name-input", "Red scarf");
     await sam.page.evaluate(async () => {
@@ -1101,7 +1105,7 @@ const situations = {
   },
   async "Disconnecting leaves nothing behind, also not the pictures"({ sam }) {
     const kept = () => keptPictures(sam);
-    await sam.tap("#menu >> text=Add");
+    await sam.tap("[data-go-place=add]");
     await sam.page.setInputFiles("#code-image-input", samplePicture());
     await sam.page.locator("#save-return-button:enabled", { hasText: "Next" }).waitFor();
     await until("a picture is kept", async () => await kept() > 0);

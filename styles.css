@@ -17,6 +17,12 @@ p { margin: 0; }
 .page { box-sizing: border-box; width: 100%; max-width: 640px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--space-16); padding: calc(var(--space-24) + env(safe-area-inset-top, 0px)) var(--space-16) var(--space-32); }
 /* Room to scroll the last thing clear of the menu. */
 .place .page::after, .sheet:not(.sheet--focus, .sheet--full) .page::after { content: ""; flex: none; height: calc(var(--menu-height) + env(safe-area-inset-bottom, 0px)); }
+/* Add sits beside the main number (Dave, 2026-12-22). */
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); min-height: 48px; }
+.title-row .app-button { flex: none; }
+/* On a phone the button takes its height from the space above the title, so the list starts where it did without it. */
+@media (max-width: 899px) { #place-return .page { padding-top: calc(var(--space-8) + env(safe-area-inset-top, 0px)); } }
+.title-row .app-button[hidden] { display: none; }
 .stack, .return-columns { display: flex; flex-direction: column; gap: var(--space-16); }
 .stack:empty, #pile-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
 .button-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
@@ -154,8 +160,7 @@ body.is-full .app-menu { display: none; }
 
 /* ---- Very large text or a very narrow phone: labels go above their values and nothing sits side by side. ---- */
 @media (max-width: 300px) {
-  :root { --menu-height: 136px; }
-  .app-menu { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .title-row { flex-wrap: wrap; }
   .facts, .preview, .store-buttons { grid-template-columns: minmax(0, 1fr); }
   .facts dd { margin-bottom: var(--space-8); }
   .setting:not(.setting--switch) { flex-wrap: wrap; }
@@ -172,7 +177,7 @@ body.is-full .app-menu { display: none; }
   .page, .top-bar, .bottom-bar__inner { margin-inline: 0; padding-inline: var(--space-32); max-width: 704px; }
   .sheet--full .page { margin-inline: auto; }
   .page--wide { max-width: 1184px; }
-  .store-picker, .return-columns > :last-child { max-width: 640px; }
+  .title-row, .store-picker, .return-columns > :last-child { max-width: 640px; }
   /* Yours and the other person's side by side. */
   .people { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); max-width: 1120px; align-items: start; }
   .person:only-child { max-width: 640px; }

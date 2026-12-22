@@ -126,7 +126,8 @@ async function carryOutRound(browser, address, round) {
     async add(phone) {
       const value = "new " + (++words);
       const save = () => phone.page.locator("#save-return-button:enabled").click();
-      await phone.click("#menu [data-place=add]");
+      await phone.click("#menu [data-place=return]");
+      await phone.page.locator("[data-go-place=add]").locator("visible=true").first().click();
       await pause(380);
       await phone.page.locator("text=No code yet, skip").click();
       await phone.page.fill("#item-name-input", value);

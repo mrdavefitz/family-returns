@@ -1152,6 +1152,8 @@ function renderPile(piles, isLoading) {
   const isAsking = questions.length > 0 && (applicationState.selectedPlace === QUESTIONS_PLACE || !piles.length);
   picker.hidden = !piles.length && !questions.length;
   const questionsTile = questions.length ? '<button type="button" data-pick-place="' + QUESTIONS_PLACE + '" aria-pressed="' + isAsking + '"><span>Unclear email<small>' + questions.length + " to answer</small></span></button>" : "";
+  // With an empty list, adding is the next step and has the big button.
+  elementById("add-button").hidden = !isLoading && !piles.length && !isAsking;
   if (!piles.length && !isAsking) {
     setHtml(picker, "");
     setHtml(elementById("pile-button"), "");
@@ -1415,9 +1417,8 @@ function showCurrentScreen() {
   const sheet = screen && elementById(screen.sheetId);
   document.body.classList.toggle("is-focused", Boolean(sheet && sheet.classList.contains("sheet--focus")));
   document.body.classList.toggle("is-full", Boolean(sheet && sheet.classList.contains("sheet--full")));
-  const isAdding = Boolean(screen) && screen.sheetId === "add-sheet" && applicationState.draft && !applicationState.draft.isEditing;
   document.querySelectorAll("#menu [data-place]").forEach(item => {
-    if (item.dataset.place === (isAdding ? "add" : currentPlace)) item.setAttribute("aria-current", "page"); else item.removeAttribute("aria-current");
+    if (item.dataset.place === currentPlace) item.setAttribute("aria-current", "page"); else item.removeAttribute("aria-current");
   });
   if (screen && screen.sheetId === "add-sheet") renderAddStep();
   if (!screen || (screen.sheetId !== "detail-sheet" && screen.sheetId !== "store-sheet")) releaseScreenWakeLock();
@@ -2135,10 +2136,12 @@ async function saveDraft() {
     if (draft.isEditing && !recordById(draft.id)) { closeAllScreens(() => showToast("Not saved: " + goneText)); return; }
     const wasEditing = draft.isEditing;
     const addScreens = openScreens.filter(screen => screen.sheetId === "add-sheet").length;
+    // Deleted on the other phone before this was done: the list has just said so, and "Added" would be wrong.
+    const isGoneAlready = !recordById(draft.id);
     const sayDone = () => showToast((wasEditing ? "Saved." : "Added.") + (wasEditing && isSent && !applicationState.isShowingExamples ? "" : savedWhereText(isSent, isDraftSurprise(draft))));
     // An edit goes back to where it was opened from. A new return shows on the list.
     if (wasEditing) goBackSteps(addScreens, () => { renderEverythingOpen(); sayDone(); });
-    else { applicationState.selectedPlace = placeOfRecord(draft); closeAllScreens(() => { goToPlace("return"); renderReturnPlace(); sayDone(); }); }
+    else { applicationState.selectedPlace = placeOfRecord(draft); closeAllScreens(() => { goToPlace("return"); renderReturnPlace(); if (!isGoneAlready) sayDone(); }); }
   } catch (error) {
     showAddWarning("Couldn't save: " + (error.message || "please try again") + ".");
   } finally {
@@ -2568,7 +2571,7 @@ function renderStoreSummary() {
    Settings and help
    ========================================================================= */
 const HELP_STEPS = [
-  { title: "Adding a return", text: ["Take a screenshot of the code in the store's app. In the screenshot preview tap Share, then Returns.", "Or tap Add in the menu and choose the picture."] },
+  { title: "Adding a return", text: ["Take a screenshot of the code in the store's app. In the screenshot preview tap Share, then Returns.", "Or tap Add at the top of To return and choose the picture."] },
   { title: "Boxing things up", text: ["Tap Box up next to anything that needs a box. Write down how you'll know the box, then tap Boxed and ready. The other phone sees it too.", "At the counter the box is named above its code."] },
   { title: "At the store", text: ["Pick the store at the top of To return. Tick what you're taking, or leave everything unticked to take the whole pile. The other phone shows what you've ticked.", "At the counter tap Show codes. Each code shows big, one at a time. Tap Returned after each one. It works with no signal, and the list catches up later.", "Something you handed over stays on the list until tomorrow with an Undo button."] },
   { title: "When the refund lands", text: ["When the store emails that it paid, the return moves to Finished by itself. If no email comes, open Refunds and tap Refund arrived.", "After 10 days without a refund, the app says it's late.", "Getting a new one instead of the money? Open the return, tap Edit, then You get back.", "When a store's email isn't clear, Unclear email shows up after your stores. One tap answers it."] },

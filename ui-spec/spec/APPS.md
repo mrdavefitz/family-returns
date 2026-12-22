@@ -19,7 +19,7 @@ Colour neutrals, warning colours, spacing, shadows, fonts and motion (C1, C4 to 
 
 ## The job comes first
 - **J1.** Every app names its jobs in plain words, most frequent first, in `jobs.json`. Return Center's first job is "Hand a return over at the counter".
-- **J2.** The first screen opens on the next step of the first job: what it is, where, by when, and one button that does it. No totals, status or messages above it.
+- **J2.** The first screen opens on the next step of the first job: what it is, where, by when, and one button that does it. No totals, status or messages above it, except that the screen's title may say how many are left ("15 to return").
 - **J3.** That button is on screen without scrolling on a 390 by 844 phone.
 - **J4.** The first job takes two taps or fewer from opening the app to the result.
 - **J5.** After a step, the app shows the next one. It never drops a person somewhere they must find their own way from.
@@ -53,3 +53,4 @@ Colour neutrals, warning colours, spacing, shadows, fonts and motion (C1, C4 to 
 ## Done means done
 - **D1.** No screen counts as done until each job in `jobs.json` has been carried out on a phone and on a computer, start to finish, in day and night.
 - **D2.** That walk-through runs on every change. If a job breaks, takes more taps than allowed, or its button falls below the first screen, the change can't go out.
+- **D3.** Every job, and the first screen, is tested with a list the size and shape of the family's real one, with long names and missing details, and also with none, one and twice as many. A handful of samples proves nothing. Real names never go into a repo.
