@@ -15,11 +15,13 @@ A shared list of things to send back, for two Android phones. Snap or share the 
  Apps Script web app (apps-script/Code.gs, inside the Sheet)
         │
         ├── "Returns" tab: one row per return
+        ├── "Questions" tab: store emails that aren't clear, until somebody answers
         └── Drive folder: code screenshots, cropped codes, receipts
 
  Gmail watcher (apps-script/GmailWatch.gs, every 5 minutes, one in each person's own Google account)
         ├── reads Gmail (read only) and adds new returns with their code
-        └── moves them on when the store says: dropped off, refunded, not received, charged
+        ├── moves them on when the store says: dropped off, refunded, not received, charged
+        └── asks in the app when nobody can tell what the store means
 
  Daily check (a Claude scheduled task, 6:40 PM Pacific), a backup for the watcher and the calendar reminders
 ```
@@ -69,6 +71,14 @@ Which return it moves (`howSureItIs` in `Code.gs`):
 
 - The store's return number counts most, then the item on its order, then the order, then the item's name at that store. A different order, item or return number rules a return out. Only a replacement's order number doesn't: that is a new order for the same return. When two fit equally well, the amount decides; if it can't, nothing is guessed.
 - A refund or drop-off that fits no return is remembered for a while, for when its return is added later.
+
+When an email isn't clear, the app asks (`whatToAskAbout` in `GmailWatch.gs`, "Questions about unclear emails" in `Code.gs`). **Unclear email** shows up after the stores, only on the phone of the person it came to, and one tap answers it:
+
+- **Did the money come back?** The email says something about money, but not whether a refund was sent, and the return was already handed over.
+- **Which one was it?** It fits several returns equally well.
+- **Is this something to send back?** It is about a return that isn't on the list, and nothing proves that something has to go back.
+
+A promise ("your refund will be issued"), a rule, a survey or an ad is never asked about, and neither is anything older than 30 days. A question goes away by itself when the store or one of you settles it. Answered ones stay on the **Questions** tab for 60 days, so the same email is never asked about twice.
 
 When a store writes something the list gets wrong, add that email, with made-up names and numbers, to `tests/return-emails.cjs`, then change what the sentence means in `EMAIL_EVENTS`, not the list.
 

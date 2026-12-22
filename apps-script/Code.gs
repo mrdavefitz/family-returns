@@ -7,6 +7,7 @@
  *   - Every return is one row on the "Returns" tab, one column per field.
  *   - Code pictures and receipts are saved as files in the Drive folder
  *     "Family Returns pictures".
+ *   - A store email that isn't clear is a question on the "Questions" tab, until the person it came to answers it.
  *   - Every request must carry the household key. Anyone without it is refused.
  *
  * One-time setup (about five minutes, on a computer):
@@ -196,7 +197,7 @@ function handleRequest(request) {
  */
 function listFor(personName) {
   const allReturns = readAllReturns();
-  return { ok: true, joinsChanges: true, returns: allReturns.filter(record => isVisibleTo(record, personName)).map(withoutHistory), people: householdPeople(allReturns) };
+  return { ok: true, joinsChanges: true, returns: allReturns.filter(record => isVisibleTo(record, personName)).map(withoutHistory), people: householdPeople(allReturns), questions: openQuestionsFor(personName, allReturns) };
 }
 
 function withoutHistory(record) { const shown = Object.assign({}, record); delete shown.storeProgress; return shown; }
@@ -306,9 +307,11 @@ function takeInChanges(changes) {
 }
 /**
  * change: { changeId, id, by, madeAt, changes, times, notesBefore, statusBefore } for some cells of a return, where times holds
- * { at, by, saw } for each group it changes. Or { id, isNew, changes } with the whole return, or { id, isDelete }.
+ * { at, by, saw } for each group it changes. Or { id, isNew, changes } with the whole return, or { id, isDelete }, or
+ * { id, isAnswer, answer } about an unclear email.
  */
 function takeInChange(change) {
+  if (change.isAnswer) return takeInAnswer(change);
   const current = readReturn(change.id);
   if (change.isDelete) {
     // Made into the other person's surprise meanwhile: it's off this person's list already.
@@ -453,21 +456,26 @@ function addMissingColumns() {
  * Takes in one store email found in someone's Gmail, without ever making a duplicate or undoing a change made on a phone.
  * A started return is added, or fills in what its row is missing. Any other kind of email (dropped off, refunded, a
  * warning...) moves on the return it is about: see applyStoreEmail.
- * Answers { result: "added" | "updated" | "renewed" | "unchanged" | "ignored", id }.
+ * An email that isn't clear is asked about in the app.
+ * Answers { result: "added" | "updated" | "renewed" | "unchanged" | "asked" | "ignored", id }.
  */
 function importFromEmail(incoming) {
   if (!incoming || !incoming.id || !incoming.itemName) throw new Error("An imported return needs an id and an item name.");
   // Two watchers can find the same return at the same moment: one at a time, so the second sees what the first added.
   return withSheetLock(() => importOneEmail(incoming));
 }
-function importOneEmail(incoming) {
+/** isConfirmed: somebody was asked about this email, and said that it is something to send back. */
+function importOneEmail(incoming, isConfirmed) {
   addMissingColumns();
   const email = understandIncoming(incoming);
-  if (!email.kind) return { result: "ignored", id: incoming.id };
+  if (isConfirmed) email.kind = "started";
+  if (!email.kind && !email.isMoneyUnclear && !email.mayBeNewReturn) return { result: "ignored", id: incoming.id };
   const rows = readAllReturns().map(record => (howSureItIs(record, email) || isSameItemAndOrder(record, email) ? withEmailFacts(record) : record));
+  if (!email.kind) return { result: askAboutUnclearEmail(email, incoming, rows) ? "asked" : "ignored", id: incoming.id };
   if (email.kind !== "started") return applyStoreEmail(email, incoming, rows);
 
   const existing = rows.find(record => record.id === incoming.id) || returnStartedBefore(email, rows);
+  if (isConfirmed && !existing) return addStartedReturn(email, incoming, rows);
   // Somebody took it off the list: reading the same email again must not bring it back.
   if (!existing && wasDeleted(incoming.id)) learnWhatWasDeleted(incoming);
   if (!existing && (wasDeleted(incoming.id) || wasTakenIn(email) || isAboutDeletedReturn(incoming, email))) return { result: "ignored", id: incoming.id };
@@ -505,6 +513,7 @@ function understandIncoming(incoming) {
   if (facts.hasHeading) Object.assign(incoming, { deadlineDate: facts.deadlineDate, deadlineIsEstimate: facts.deadlineIsEstimate });
   ["orderNumber", "refundAmount", "deadlineDate", "deadlineIsEstimate"].forEach(name => { email[name] = incoming[name] || ""; });
   // Read here rather than in the watchers, so the second person's own script never needs updating for it.
+  email.pictureInEmail = incoming.codePictureAddress || "";
   incoming.packingNeeded = incoming.packingNeeded || packingNeededFrom(emailCopyHtml);
   // An email with a label to print has no code: the picture described as one is only a drawing of a box.
   email.codePictureAddress = incoming.packingNeeded === "boxAndLabel" ? "" : incoming.codePictureAddress || "";
@@ -943,7 +952,8 @@ function takeIn(record, emails, fills, takenBack) {
   const state = replay(Object.assign({}, record, fills), history);
   const filled = saveStoreChanges(record, Object.assign({}, fills, pickCells(state, CELLS_FROM_HISTORY), { storeProgress: JSON.stringify(history) }));
   const warning = String(state.storeNews || "").split("\n").find(line => NEWS_KINDS.warning.test(line) || NEWS_KINDS.declined.test(line));
-  if (warning && String(record.storeNews || "").indexOf(warning) < 0) alertAgainAbout(record.id);
+  // Somebody who just said so in the app needn't hear it.
+  if (warning && !emails.some(email => email.isAnswer) && String(record.storeNews || "").indexOf(warning) < 0) alertAgainAbout(record.id);
   return filled.filter(name => name !== "storeProgress");
 }
 
@@ -962,6 +972,7 @@ function applyStoreEmail(email, incoming, rows) {
   const moved = moveReturns(facts);
   if (moved) { rememberTakenIn(email); return moved; }
   if (WAITS_FOR_ITS_RETURN.test(email.kind)) keepUntilItsReturnComes(facts);
+  if (WAITS_FOR_ITS_RETURN.test(email.kind) && askWhichReturn(email, incoming, rows)) return { result: "asked", id: incoming.id };
   if ((email.kind !== "reminder" && email.kind !== "charged") || !email.canBeAdded || wasDeleted(incoming.id) || wasTakenIn(email)) return { result: "ignored", id: incoming.id };
   return addFromWarning(email, incoming, rows);
 }
@@ -1155,7 +1166,7 @@ const STORE_NEWS = {
     if (email.charge) state.refundAmount = email.charge;
     Object.assign(state, { isCharged: true, expected: Number(state.refundAmount) || 0, paid: [], missing: [], wasRefundedOn: "" });
     if (state.status === "refunded" || state.status === "kept") Object.assign(state, { status: "returned", refundedOn: "" });
-    state.storeNews = withNews(withoutNews(state.storeNews, NEWS_KINDS.paid), storeOf(state) + " charged you" + (email.charge ? " $" + email.charge : "") + " because it says it never got this back. If you handed it over, ask for the money back with your receipt." + aboutWhichItem(email, state));
+    state.storeNews = withNews(withoutNews(state.storeNews, NEWS_KINDS.paid), storeOf(state) + " charged you" + (email.charge ? " $" + email.charge : "") + (email.isAnswer ? " for this" : " because it says it never got this back") + ". If you handed it over, ask for the money back with your receipt." + aboutWhichItem(email, state));
   },
 
   /** The store won't pay for it. Only a person can say what happens to it now, so it stays where it is, with that news. */
@@ -1214,15 +1225,146 @@ function shortDateText(dateText) {
 }
 
 /* ------------------------------------------------------------------------- */
+/* Questions about unclear emails                                            */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * An email can be about a return without saying plainly what happened, or without saying which return it means. Then the
+ * person whose Gmail it came to is asked in the app, with one tap to answer. Only that person: it may be about a present.
+ *
+ *   "money"  about a return that was handed over: did the money come back?
+ *   "which"  something happened to one of several returns: which one?
+ *   "new"    about nothing on the list: is it something to send back?
+ *
+ * A question is one row on the Questions tab, and stays there after the answer, so that reading the email again doesn't
+ * ask again. Whether it still makes sense is worked out every time the list is read, so nothing has to close it. "Yes, the
+ * refund arrived" isn't an answer here: the phone marks the return as refunded, like any other time.
+ */
+const QUESTIONS_SHEET_NAME = "Questions";
+const QUESTION_FIELDS = ["id", "askedTo", "kind", "returnIds", "storeName", "sentAt", "sentence", "emailCopyFileId", "details", "answer", "answeredBy", "answeredAt"];
+const DAYS_TO_ASK = 30;
+/** Longer than any look back over older emails, so an answered one is still known then. */
+const DAYS_TO_KEEP_QUESTIONS = 60;
+
+function questionId(incoming) { return "question-" + incoming.id; }
+function readQuestions() {
+  const sheet = openFamilySpreadsheet().getSheetByName(QUESTIONS_SHEET_NAME);
+  return sheet ? readRowsOf(sheet, QUESTION_FIELDS) : [];
+}
+
+/** Asks about an email that says none of the things it could say. Answers whether there is something to ask. */
+function askAboutUnclearEmail(email, incoming, rows) {
+  if (wasDeleted(incoming.id) || wasTakenIn(email)) return false;
+  const matches = rows.map(record => ({ record: record, sure: howSureItIs(record, email) })).filter(match => match.sure);
+  if (email.isMoneyUnclear && matches.length) {
+    const surest = Math.max(...matches.map(match => match.sure));
+    const isWaiting = record => record.status === "toReturn" || record.status === "returned";
+    const about = surest >= SURE.order ? matches.filter(match => match.sure === surest && isWaiting(match.record) && !match.record.isReplacement).map(match => match.record) : [];
+    return about.length > 0 && ask("money", about, email, incoming, email.sentenceToShow);
+  }
+  // About something on the list, or something you took off it: then it isn't new.
+  if (!email.mayBeNewReturn || matches.length || rows.some(record => isSameItemAndOrder(record, email)) || isAboutDeletedReturn(incoming, email) || newsWithoutAReturn().some(news => howSureItIs(incoming, news) >= SURE.order)) return false;
+  return ask("new", [], email, incoming, email.sentenceToShow);
+}
+
+/** Asks which of several returns an email is about, when it fits them equally well. */
+function askWhichReturn(email, incoming, rows) {
+  const matches = rows.map(record => ({ record: record, sure: howSureItIs(record, email) })).filter(match => match.sure);
+  if (!matches.length || wasTakenIn(email)) return false;
+  const surest = Math.max(...matches.map(match => match.sure));
+  const canBe = email.kind === "droppedOff" ? ["toReturn"] : ["toReturn", "returned"];
+  const about = matches.filter(match => match.sure === surest && canBe.indexOf(match.record.status) >= 0).map(match => match.record);
+  return about.filter(record => isVisibleTo(record, email.ownedBy)).length > 1 && ask("which", about, email, incoming, sentenceThatSays(email.kind, email.subject, htmlToText(withoutCopyHeading(email.emailCopyHtml))));
+}
+
+function ask(kind, records, email, incoming, sentence) {
+  const oldest = Date.now() - DAYS_TO_ASK * 86400000;
+  const visible = records.filter(record => isVisibleTo(record, email.ownedBy)).slice(0, 8);
+  if (!email.ownedBy || !email.emailCopyHtml || email.sentAt < oldest || (records.length && !visible.length)) return false;
+  const sheet = sheetWithHeader(QUESTIONS_SHEET_NAME, QUESTION_FIELDS);
+  const questions = readRowsOf(sheet, QUESTION_FIELDS);
+  if (questions.some(question => question.id === questionId(incoming))) return false;
+  // Bottom up, so the row numbers above stay right.
+  questions.filter(question => Number(question.sentAt) < Date.now() - DAYS_TO_KEEP_QUESTIONS * 86400000).reverse().forEach(question => { binEmailCopy(question.emailCopyFileId); sheet.deleteRow(question.rowNumber); });
+  // The picture of the code is only fetched when it is added to the list.
+  const details = { facts: factsToKeep(email), incoming: kind === "new" ? Object.assign({}, incoming, { codePictureAddress: email.pictureInEmail }) : undefined };
+  const row = { id: questionId(incoming), askedTo: email.ownedBy, kind: kind, returnIds: visible.map(record => record.id).join(" "), storeName: email.storeName, sentAt: email.sentAt, sentence: sentence,
+    emailCopyFileId: saveEmailCopy(email.emailCopyHtml, "email-" + questionId(incoming) + ".html"), details: JSON.stringify(details) };
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, QUESTION_FIELDS.length).setNumberFormat("@").setValues([QUESTION_FIELDS.map(fieldName => valueToCell(fieldName, row[fieldName]))]);
+  return true;
+}
+
+/** The questions a person still has to answer, oldest first, as the phone needs them. A row somebody broke by hand never keeps the list from opening. */
+function openQuestionsFor(personName, allReturns) {
+  try { return questionsToShow(personName, allReturns); } catch (error) { console.error("Questions left out: " + error); return []; }
+}
+function questionsToShow(personName, allReturns) {
+  const now = Date.now();
+  const open = readQuestions().filter(question => !question.answer && isSamePerson(question.askedTo, personName) && Number(question.sentAt) > now - DAYS_TO_ASK * 86400000)
+    .sort((first, second) => Number(first.sentAt) - Number(second.sentAt))
+    .map(question => Object.assign(question, { facts: JSON.parse(question.details).facts, records: splitCodes(question.returnIds).map(id => allReturns.find(record => record.id === id)).filter(Boolean) }));
+  const emailsOf = record => { try { return JSON.parse(record.storeProgress).emails || []; } catch (error) { return []; } };
+  return open.filter(question => {
+    if (question.kind === "new") return !allReturns.some(record => howSureItIs(record, question.facts) >= SURE.order);
+    // What the store wrote since then has settled it, or this email has found its return after all.
+    // One of the returns it could be about moved on since: most likely that was the one.
+    const canBe = question.kind === "money" ? ["returned"] : question.facts.kind === "droppedOff" ? ["toReturn"] : ["toReturn", "returned"];
+    if (question.kind === "which" && question.records.some(record => canBe.indexOf(record.status) < 0)) return false;
+    question.records = question.records.filter(record => isVisibleTo(record, personName) && canBe.indexOf(record.status) >= 0
+      && !(question.kind === "money" && emailsOf(record).some(email => email.kind !== "started" && email.kind !== "droppedOff" && email.sentAt > Number(question.sentAt))));
+    if (allReturns.some(record => emailsOf(record).some(email => email.id === question.facts.id))) return false;
+    // Two unclear emails about the same money are one question.
+    return question.records.length > 0 && !(question.kind === "money" && open.some(later => later.kind === "money" && Number(later.sentAt) > Number(question.sentAt) && later.returnIds === question.returnIds));
+  }).map(question => ({
+    id: question.id, kind: question.kind, about: question.facts.kind || "", returnIds: question.records.map(record => record.id), storeName: question.storeName,
+    sentOn: dayOf(Number(question.sentAt)), sentence: question.sentence, emailCopyFileId: question.emailCopyFileId
+  }));
+}
+
+/**
+ * Takes in an answer: { id, isAnswer, answer, by, madeAt }. The answer is "notYet", "charged", the id of a return, "none", "add",
+ * "ignore", or "" to take the last answer back. The later one counts, so one that is sent twice changes nothing.
+ */
+function takeInAnswer(change) {
+  const question = readQuestions().find(row => row.id === change.id);
+  if (!question || !isSamePerson(question.askedTo, change.by) || change.madeAt <= Number(question.answeredAt)) return {};
+  const details = JSON.parse(question.details);
+  const answer = String(change.answer || "");
+  if (answer !== question.answer) {
+    undoAnswer(question, details);
+    const returnId = answer === "charged" ? splitCodes(question.returnIds)[0] : question.kind === "which" ? answer : "";
+    const record = returnId ? readReturn(returnId) : null;
+    if (record) takeIn(record, [answer === "charged" ? Object.assign({}, details.facts, { kind: "charged", isAnswer: true }) : details.facts], {});
+    if (question.kind === "which" && answer) saveNewsWithoutAReturn(newsWithoutAReturn().filter(news => news.id !== details.facts.id));
+    if (answer === "add") importOneEmail(Object.assign({}, details.incoming, { emailCopyHtml: readEmailCopy(question.emailCopyFileId), emailSentAt: Number(question.sentAt), createdAt: Date.now(), updatedAt: Date.now() }), true);
+  }
+  const sheet = sheetWithHeader(QUESTIONS_SHEET_NAME, QUESTION_FIELDS);
+  sheet.getRange(question.rowNumber, QUESTION_FIELDS.indexOf("answer") + 1, 1, 3).setValues([[answer, String(change.by || ""), String(change.madeAt)]]);
+  return { isAdded: answer === "add" };
+}
+/** What an earlier answer did to a return is taken out of its history again. */
+function undoAnswer(question, details) {
+  const changed = readAllReturns().filter(record => splitCodes(question.returnIds).indexOf(record.id) >= 0 && String(record.storeProgress).indexOf('"' + details.facts.id + '"') >= 0);
+  changed.forEach(record => takeIn(record, [], {}, [details.facts]));
+  if (question.kind === "which" && question.answer) keepUntilItsReturnComes(details.facts);
+}
+
+/* ------------------------------------------------------------------------- */
 /* What an email says about itself                                           */
 /* ------------------------------------------------------------------------- */
 
+/** What emailCopyDocument puts above the email: the subject, who sent it and when. */
+const COPY_HEADING = /<div><b>([\s\S]*?)<\/b><\/div><div>From [\s\S]*?<\/div><div>([\s\S]*?)<\/div><\/div>/;
+function withoutCopyHeading(html) {
+  const heading = COPY_HEADING.exec(String(html).slice(0, 6000));
+  return heading ? html.slice(heading.index + heading[0].length) : html;
+}
 /** Reads the saved copy of an email (see emailCopyDocument): its subject and when it was sent, and everything in it (see readReturnEmail). */
 function readEmailFacts(emailCopyHtml, storeName, knownSentAt) {
   const html = String(emailCopyHtml || "");
   // The heading is at the very start, so a huge email is never searched for it.
-  const heading = /<div><b>([\s\S]*?)<\/b><\/div><div>From [\s\S]*?<\/div><div>([\s\S]*?)<\/div><\/div>/.exec(html.slice(0, 6000));
-  const body = heading ? html.slice(heading.index + heading[0].length) : html;
+  const heading = COPY_HEADING.exec(html.slice(0, 6000));
+  const body = withoutCopyHeading(html);
   const sentAt = knownSentAt || (heading ? Date.parse(heading[2].replace(/^\w+ /, "")) || 0 : 0);
   const facts = readReturnEmail({ subject: heading ? htmlToText(heading[1]) : "", storeName: storeName || "", html: body, text: htmlToText(body), sentAt: sentAt || Date.now() });
   return Object.assign(facts, { hasHeading: Boolean(heading), sentAt: sentAt });

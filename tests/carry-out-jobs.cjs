@@ -6,7 +6,8 @@
    The first screen is also checked with 1, 5, 15 and 30 returns: a layout that
    only works with a handful of samples is how the 2026-12-21 version went wrong.
 
-     node tests/carry-out-jobs.cjs
+     node tests/carry-out-jobs.cjs             (every job)
+     node tests/carry-out-jobs.cjs refund      (one of them)
 
    Needs Playwright with Chromium. The Google Sheet is a stand-in that lives in
    this file, so nothing real is read or changed.
@@ -75,13 +76,13 @@ const UPS_COUNT = 12;
 async function openApp(browser, address, screenName, colorScheme, returns = sampleReturns()) {
   const { menuHeight, ...screen } = SCREENS[screenName];
   const context = await browser.newContext({ ...screen, colorScheme });
-  const sheet = { returns, pictures: {}, hasSignal: true };
+  const sheet = { returns, questions: [], pictures: {}, hasSignal: true };
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await context.route("https://script.google.com/**", async route => {
     if (!sheet.hasSignal) { await route.abort(); return; }
     const request = JSON.parse(route.request().postData());
     const answer = { ok: true };
-    if (request.action === "list") Object.assign(answer, { returns: sheet.returns, people: ["Sam", "Alex"] });
+    if (request.action === "list") Object.assign(answer, { returns: sheet.returns, people: ["Sam", "Alex"], questions: sheet.questions });
     if (request.action === "save") sheet.returns = [request.returnRecord, ...sheet.returns.filter(record => record.id !== request.returnRecord.id)];
     if (request.action === "uploadImage") { answer.fileId = "picture-" + Object.keys(sheet.pictures).length; sheet.pictures[answer.fileId] = request.dataUrl; }
     if (request.action === "image") answer.dataUrl = sheet.pictures[request.fileId];
@@ -238,6 +239,39 @@ const carryOut = {
     await app.tap("#packing-chips >> text=Box and label");
     await app.tap("text=Save changes");
     await app.waitFor("the packing is saved", () => app.find("motor").packingNeeded === "boxAndLabel");
+  },
+  async "answer-email"(app) {
+    const question = { storeName: "Target", sentOn: dateFromToday(-1), emailCopyFileId: "email", sentence: "A credit has been arranged for your order.", about: "" };
+    app.sheet.questions = [{ ...question, id: "q1", kind: "money", returnIds: ["lamp"] }, { ...question, id: "q2", kind: "which", about: "droppedOff", returnIds: ["nameless-1", "nameless-2", "cover", "sheets"], sentence: "Your return was dropped off." },
+      { ...question, id: "q3", kind: "new", returnIds: [], storeName: "Shoe Barn", sentence: "Your request for order 1001 is being handled." }];
+    await app.refresh();
+    const tile = app.page.locator("[data-pick-place]").last();
+    await tile.filter({ hasText: "3 to answer" }).waitFor();
+    // It never takes the place of the next drop-off.
+    await checkMainButton(app);
+    await checkScreen(app);
+    await app.tap("[data-pick-place]:has-text('Unclear email')");
+    await app.page.locator("text=Did the money for Table lamp come back?").waitFor();
+    await checkScreen(app);
+    await app.tap("text=Yes, the refund arrived");
+    await app.page.locator("text=Which one did you drop off?").waitFor();
+    await app.waitFor("saved", () => app.find("lamp").status === "refunded");
+    await checkScreen(app);
+    // Two of them have no name: the amount tells them apart.
+    await app.page.locator("[data-answer=nameless-2]", { hasText: "$102.26" }).waitFor();
+    const taps = app.taps;
+    await app.tap("text=None of these");
+    // This stand-in Sheet keeps no answers.
+    app.sheet.questions = app.sheet.questions.slice(2);
+    await app.refresh();
+    await app.page.locator("text=Is this something to send back?").waitFor();
+    await checkScreen(app);
+    await app.tap("text=No, ignore this email");
+    app.sheet.questions = [];
+    await app.refresh();
+    await app.page.locator("[data-pick-place]:has-text('Unclear email')").waitFor({ state: "detached" });
+    await checkMainButton(app);
+    app.taps = taps;
   },
   async "box-up"(app) {
     await app.tap("[data-edit-step=box][data-return-id=mattress-2]");
@@ -412,7 +446,7 @@ async function main() {
   const browser = await chromium.launch();
   let failures = 0;
   const onOneScreen = async (screenName, colorScheme) => {
-    for (const job of Object.values(jobsById)) {
+    for (const job of Object.values(jobsById).filter(({ id }) => !process.argv[2] || id === process.argv[2])) {
       const { app, close } = await openApp(browser, address, screenName, colorScheme);
       let problem = "";
       try {
