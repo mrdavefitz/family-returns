@@ -4,12 +4,20 @@
    - Shows an alert when the Sheet says a return was added for this phone's person (see PhoneAlerts.gs). */
 "use strict";
 
-const APP_CACHE_NAME = "family-returns-app-v21";
+const APP_VERSION = "22";   // the same number as ?v= in index.html
+const APP_CACHE_NAME = "family-returns-app-v" + APP_VERSION;
 const SHARED_PICTURE_CACHE_NAME = "family-returns-shared";
-const APP_FILES = ["./", "index.html", "ui-spec/dist/standard.css", "ui-spec/dist/apps.css", "styles.css", "app.js", "qrcode.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png"];
+const VERSIONED_FILES = ["ui-spec/dist/standard.css", "ui-spec/dist/apps.css", "styles.css", "qrcode.js", "app.js"].map(file => file + "?v=" + APP_VERSION);
+const APP_FILES = ["./", ...VERSIONED_FILES, "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png"];
+/** Weak signal can hang for a minute. After this long the copy on the phone opens. */
+const WAIT_FOR_PAGE_MILLISECONDS = 3000;
+const WAIT_FOR_FONTS_MILLISECONDS = 1500;
+const WAIT_FOR_FILE_MILLISECONDS = 15000;
+const FONT_CACHE_NAME = "family-returns-fonts";
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(APP_CACHE_NAME).then(cache => cache.addAll(APP_FILES)).then(() => self.skipWaiting()));
+  // "reload" goes past the browser's short-term cache: GitHub Pages lets browsers keep files for 10 minutes.
+  event.waitUntil(caches.open(APP_CACHE_NAME).then(cache => cache.addAll(APP_FILES.map(file => new Request(file, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
@@ -29,23 +37,53 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  // The app's own files: try the network first so updates arrive, fall back to the saved copy offline.
-  // "no-cache" asks the server every time, so a new page never runs with an old stylesheet or script
-  // from the browser's short-term cache (GitHub Pages lets browsers keep files for 10 minutes).
-  if (event.request.method === "GET" && requestUrl.origin === self.location.origin) {
-    const freshRequest = event.request.mode === "navigate" ? event.request : new Request(event.request, { cache: "no-cache" });
-    event.respondWith(
-      fetch(freshRequest)
-        .then(response => {
-          const copy = response.clone();
-          if (response.ok) caches.open(APP_CACHE_NAME).then(cache => cache.put(event.request, copy));
-          return response;
-        })
-        .catch(() => caches.match(event.request, { ignoreSearch: true }).then(saved => saved || caches.match("index.html")))
-    );
-  }
-  // Everything else (the Google Sheet, fonts) goes straight to the network.
+  if (event.request.method === "GET" && /^fonts\.(googleapis|gstatic)\.com$/.test(requestUrl.hostname)) { event.respondWith(answerFont(event)); return; }
+  if (event.request.method !== "GET" || requestUrl.origin !== self.location.origin) return;   // the Google Sheet goes straight to the network
+  event.respondWith(event.request.mode === "navigate" ? answerPage(event.request) : answerFile(event.request));
 });
+
+function nothingAfter(milliseconds) { return new Promise(resolve => setTimeout(resolve, milliseconds, null)); }
+
+/**
+ * The browser shows nothing until the list of fonts has come, so that must never wait for weak signal. The copy on the
+ * phone is used at once and renewed behind the scenes; without one the app soon opens in the phone's own font.
+ */
+async function answerFont(event) {
+  const { url } = event.request;
+  const isList = new URL(url).hostname === "fonts.googleapis.com";
+  const cache = await caches.open(FONT_CACHE_NAME);
+  const saved = await cache.match(url);
+  // A font file never changes under the same address.
+  if (saved && !isList) return saved;
+  const fresh = fetch(url).then(async response => {
+    if (response.ok) await cache.put(url, response.clone()).catch(() => { /* the phone is full: it still shows */ });
+    return response;
+  }).catch(() => null);
+  event.waitUntil(fresh);
+  if (saved) return saved;
+  const response = await (isList ? Promise.race([fresh, nothingAfter(WAIT_FOR_FONTS_MILLISECONDS)]) : fresh);
+  return response || (isList ? new Response("", { headers: { "Content-Type": "text/css" } }) : Response.error());
+}
+
+/** The page itself: the newest one when it comes quickly, otherwise the one on the phone. */
+async function answerPage(request) {
+  const saved = await caches.match("./");
+  const fresh = fetch(request, { cache: "no-cache" }).catch(() => null);
+  const response = await (saved ? Promise.race([fresh, nothingAfter(WAIT_FOR_PAGE_MILLISECONDS)]) : fresh);
+  return response && response.ok ? response : saved || response || Response.error();
+}
+
+/**
+ * Its files carry the version in their address, so the copy on the phone is always the right one and opens at once.
+ * A page that is newer than this copy asks for addresses that aren't here yet, and those come from the network.
+ */
+async function answerFile(request) {
+  const saved = await caches.match(request);
+  if (saved) return saved;
+  const older = await caches.match(request, { ignoreSearch: true });
+  const fresh = fetch(request, { cache: "no-cache" }).catch(() => null);
+  return (await (older ? Promise.race([fresh, nothingAfter(WAIT_FOR_FILE_MILLISECONDS)]) : fresh)) || older || Response.error();
+}
 
 async function receiveSharedPicture(request) {
   try {
@@ -136,11 +174,17 @@ async function showNewAlerts() {
 
 function alertTitle(alert) {
   if (alert.isTest) return "Alerts are on";
+  if (alert.isCharged) return "The store charged you for " + (alert.itemName || "an item");
+  if (alert.isTurnedDown) return "The store turned down " + (alert.itemName || "a return");
+  if (alert.isWarning) return "The store hasn't got this back: " + (alert.itemName || "an item");
   return (alert.isSurprise ? "New surprise return: " : "New return: ") + (alert.itemName || "an item");
 }
 
 function alertBody(alert, person) {
   if (alert.isTest) return "This phone will get an alert like this when a return is added for " + (person || "you") + ".";
+  if (alert.isCharged) return "It says it never got it back. If you handed it over, ask for the money back with your receipt.";
+  if (alert.isTurnedDown) return "No money is coming for it. Ask the store why, and what happens to the item.";
+  if (alert.isWarning) return "It will charge you" + (alert.deadlineDate ? " after " + shortDate(alert.deadlineDate) : "") + ". Send it back, or show the store your receipt.";
   const parts = [];
   if (alert.storeName) parts.push(alert.storeName);
   if (alert.dropOffPlace) parts.push("drop off at " + alert.dropOffPlace);

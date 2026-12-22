@@ -23,15 +23,22 @@ const STATUS = { toReturn: "toReturn", returned: "returned", refunded: "refunded
 const DAYS_UNTIL_URGENT = 3;
 const DAYS_TO_WAIT_FOR_REFUND = 10;
 const SYNC_EVERY_MILLISECONDS = 30000;
+/** Shorter than that, or the next look would take over before this one can say that there was no answer. */
+const GIVE_UP_AFTER_MILLISECONDS = 20000;
+const NO_ANSWER = "No answer from the Sheet. Check your signal.";
 
 /* ---------- Keys for what this phone remembers ---------- */
 const STORAGE_KEYS = {
   connection: "family-returns-connection",   // { scriptUrl, householdKey }
   personName: "family-returns-person-name",  // who uses this phone
   cachedReturns: "family-returns-cached-list", // last list seen, for a fast and offline start
+  waitingChanges: "family-returns-waiting-changes", // changes made on this phone that the Sheet hasn't confirmed yet
   householdPeople: "family-returns-people",    // everyone in the household, from the Sheet, so each gets a section
-  unsentChanges: "family-returns-unsent",      // changes made with no signal, sent as soon as there is some
+  lastSyncedAt: "family-returns-last-synced",  // when the cached list came from the Sheet
+  unfinishedReturns: "family-returns-unfinished", // a return somebody was filling in when the app was closed or something else opened
+  seenRefundNews: "family-returns-seen-refund-news", // short refunds somebody on this phone has said OK to
   tickedSurprises: "family-returns-ticked-surprises", // ticks on your own surprises stay on this phone
+  changesFromVersion21: "family-returns-unsent",  // what version 21 hadn't sent yet, taken over at the first start
   installDone: "family-returns-install-done"    // "yes" once this phone installed the app or said not now
 };
 
@@ -44,13 +51,20 @@ const applicationState = {
   hasLoadedOnce: false,
   lastSyncedAt: 0,
   syncProblem: "",
+  isLinkOutOfDate: false,   // the Sheet refused this phone's key: only a new connect link helps
+  isStorageFull: false,     // the phone couldn't keep the last change, so it only exists while the app is open
+  waitingChanges: [],       // see "Changes made on this phone"
+  sheetJoinsChanges: false, // the script behind the Sheet takes a list of changes; it says so with every list
   selectedPlace: null,      // the pile picked at the top of the list; null opens the first one
-  unsentChanges: {},        // return id -> what changed here and hasn't reached the Sheet yet
   tickedSurpriseIds: [],
   openDetailId: null,
   draft: null,
+  unfinishedDrafts: [],     // see "A half-filled return"
+  seenRefundNews: [],
   pictureUrls: {},          // fileId -> data URL, loaded from cache or the Sheet
-  picturesBeingLoaded: {}   // fileId -> true while a download is running
+  picturesBeingLoaded: {},  // fileId -> true while a download is running
+  picturesNotHere: {},      // fileId -> true when it couldn't be downloaded yet
+  picturesNotKept: {}       // fileId -> true when it isn't in this phone's own store
 };
 
 /* =========================================================================
@@ -65,8 +79,9 @@ function escapeHtml(value) {
 function readStorage(key, fallback) {
   try { const text = localStorage.getItem(key); return text === null ? fallback : JSON.parse(text); } catch (error) { return fallback; }
 }
+/** Answers false when the phone's storage is full or blocked. */
 function writeStorage(key, value) {
-  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* storage full or blocked */ }
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); return true; } catch (error) { return false; }
 }
 
 /* Dates are kept as YYYY-MM-DD in the phone's own time zone, never UTC. */
@@ -96,47 +111,73 @@ function formatMoney(amount) {
   const number = Number(amount);
   return Number.isFinite(number) ? "$" + number.toFixed(2) : "";
 }
-/** A line of text and, when there is one, a button such as Undo. Gone after 4 seconds, or 8 with a button. */
+/** A line of text and, when there is one, a button such as Undo. Gone after 4 seconds, or 8 with a button; a longer text stays longer. */
 function showToast(message, action) {
   const toast = elementById("toast");
   const actionButton = elementById("toast-action");
+  toast.hidden = false;
   elementById("toast-text").textContent = message;
   actionButton.hidden = !action;
   actionButton.onclick = null;
   if (action) {
     actionButton.textContent = action.label;
-    actionButton.onclick = () => { toast.hidden = true; action.run(); };
+    actionButton.onclick = () => { toast.hidden = true; focusHeading(screenElement()); action.run(); };
   }
-  toast.hidden = false;
   clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => { toast.hidden = true; }, action ? 8000 : 4000);
+  const hide = () => {
+    // Somebody is on its button with the keyboard: taking it away would lose their place.
+    if (toast.contains(document.activeElement)) showToast.timer = setTimeout(hide, 1000); else toast.hidden = true;
+  };
+  showToast.timer = setTimeout(hide, Math.max(action ? 8000 : 4000, message.length * 70));
 }
-/** "Both phones can see it" is only true when this phone is connected. */
-function savedWhereText() {
+/** "Both phones can see it" is only true once the Sheet has it, and never for a surprise. */
+function savedWhereText(isSent, isSurprise) {
   if (applicationState.isShowingExamples) return " Examples aren't saved.";
-  return Object.keys(applicationState.unsentChanges).length ? " No signal, so the other phone gets it later." : " Both phones can see it now.";
+  if (isSent) return isSurprise ? " Only you can see it." : " Both phones can see it now.";
+  if (applicationState.isStorageFull) return " This phone's storage is full, so keep the app open until it has been sent.";
+  return " It's on this phone, and " + whenSentText();
+}
+/** Nothing is sent while the app is closed, so that is said wherever something is still waiting. */
+function whenSentText() { return "goes to the shared list when the app is open and has signal."; }
+/** A quick second tap lands on whatever moved up under the finger, so for a moment the same button does nothing. */
+const lastTap = { kind: "", at: 0 };
+function isAccidentalSecondTap(kind, milliseconds = 500) {
+  if (lastTap.kind === kind && Date.now() - lastTap.at < milliseconds) return true;
+  lastTap.kind = kind;
+  lastTap.at = Date.now();
+  return false;
 }
 function newRecordId() {
   return "return-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
 }
+/** "sam" and "Sam" are the same person: the name can be typed on two phones, in two scripts and on the Sheet. */
+function isSamePerson(firstName, secondName) { return String(firstName || "").trim().toLowerCase() === String(secondName || "").trim().toLowerCase(); }
+/** The examples can be tried before anybody filled in a name; then it is "You". */
+function myName() { return applicationState.personName || "You"; }
+function isMe(name) { return Boolean(name) && isSamePerson(name, myName()); }
 /** "You" for this phone's person, otherwise their name. */
 function displayPerson(name) {
   if (!name) return "";
-  return name === applicationState.personName ? "You" : name;
+  return isMe(name) ? "You" : name;
 }
 
 /** Whose return this is. Older returns, from before each return had an owner, fall back to who added it. */
 function ownerOf(record) {
   return record.ownedBy || record.addedBy || "";
 }
+/** The name as the list already spells it, so "sam" and "Sam" stay one person. */
+function nameAsOnTheList(typedName) {
+  return knownPeople().find(name => isSamePerson(name, typedName) && name !== applicationState.personName) || typedName;
+}
 /** Everyone the app knows about: this phone's person first, then anyone named on a return. */
 function knownPeople() {
   const names = applicationState.returnRecords.flatMap(record => [ownerOf(record), record.assignedTo, record.returnedBy]);
-  return [...new Set([applicationState.personName, ...(applicationState.householdPeople || []), ...names].filter(Boolean))];
+  return withoutDoubles([applicationState.personName, ...(applicationState.householdPeople || []), ...names]);
 }
+function withoutDoubles(names) { return names.filter((name, index) => name && names.findIndex(other => isSamePerson(name, other)) === index); }
 /** The other people, for "hidden from …" wording. */
 function otherPeopleText() {
-  const others = knownPeople().filter(name => name !== applicationState.personName);
+  const others = knownPeople().filter(name => !isMe(name));
   return others.length ? others.join(" and ") : "the rest of the family";
 }
 
@@ -145,115 +186,275 @@ function otherPeopleText() {
    ========================================================================= */
 
 /** Sends one request to the Apps Script web app. Plain text bodies avoid a CORS preflight. */
-async function callSheet(action, payload) {
-  const connection = applicationState.connection;
+async function callSheet(action, payload, connection = applicationState.connection) {
   if (!connection) throw new Error("This phone isn't connected yet.");
+  let response;
   let result;
   try {
-    const response = await fetch(connection.scriptUrl, {
+    response = await fetch(connection.scriptUrl, {
       method: "POST",
       body: JSON.stringify({ key: connection.householdKey, action, ...payload }),
-      redirect: "follow"
+      redirect: "follow",
+      // Weak signal can leave a request hanging for minutes: give up, and try again on the next sync.
+      signal: AbortSignal.timeout ? AbortSignal.timeout(action === "uploadImage" ? 90000 : GIVE_UP_AFTER_MILLISECONDS) : undefined
     });
-    if (!response.ok) throw new Error("status " + response.status);
-    result = await response.json();
+    if (response.ok) result = await response.json();
   } catch (error) {
-    throw Object.assign(new Error("Couldn't reach the family's list."), { isNoSignal: true });
+    throw new Error(NO_ANSWER);
   }
-  if (!result.ok) throw new Error(result.error === "wrong_key" ? "The connect link is out of date. Ask Dave for the new one." : (result.error || "Something went wrong."));
+  if (!response.ok) throw new Error("The Sheet didn't answer (" + response.status + ").");
+  if ("joinsChanges" in result || action === "list") applicationState.sheetJoinsChanges = Boolean(result.joinsChanges);
+  if (!result.ok) {
+    const refusal = new Error(result.error === "wrong_key" ? "The connect link is out of date. Ask Dave for the new one." : (result.error || "Something went wrong."));
+    refusal.isRefusal = true;
+    refusal.isLinkOutOfDate = result.error === "wrong_key";
+    throw refusal;
+  }
   return result;
 }
 
-/** Fetches the whole list. Called on start, every 30 seconds while open, and when the app comes back to the screen. */
-async function syncFromSheet() {
-  if (!applicationState.connection || applicationState.isShowingExamples) return;
-  const savesBefore = finishedSaves;
-  try {
-    // The phone says whose it is, so the Sheet can leave out the other person's surprises.
-    const result = await callSheet("list", { person: applicationState.personName });
-    // Something was saved while this list was on its way, so it may be older than what's on screen. The next one is right.
-    if (savesBefore !== finishedSaves && applicationState.hasLoadedOnce) return;
-    applicationState.returnRecords = withUnsentChanges(result.returns).sort((first, second) => (second.createdAt || 0) - (first.createdAt || 0));
+function setSyncProblem(error) {
+  applicationState.syncProblem = error ? error.message || "Couldn't reach the Sheet." : "";
+  applicationState.isLinkOutOfDate = Boolean(error && error.isLinkOutOfDate);
+}
+/**
+ * Sends what is waiting and fetches the whole list, in one go. Called after every change, on start, every 30 seconds
+ * while open, and when the app comes back to the screen. Only the newest one counts: it sends everything an earlier one
+ * that got stuck was sending, and the Sheet takes the same change only once.
+ */
+let newestSync = null;
+function syncFromSheet() {
+  if (!applicationState.connection || applicationState.isShowingExamples) return Promise.resolve();
+  const thisSync = Promise.resolve().then(() => exchangeWithSheet(() => thisSync === newestSync)).then(isDone => (isDone || thisSync === newestSync ? undefined : newestSync));
+  newestSync = thisSync;
+  return thisSync;
+}
+/** Answers false when a newer sync has taken over. */
+async function exchangeWithSheet(isNewest) {
+  // Several changes at once, such as a tick for a whole group, go in one request.
+  if (!isNewest()) return false;
+  const connection = applicationState.connection;
+  const sent = applicationState.waitingChanges.filter(change => !hasKeptPicture(change));
+  let result;
+  let problem = null;
+  try { result = await askSheetForList(sent); } catch (error) { problem = error; }
+  // Disconnected or switched to the examples meanwhile: this answer is for a list that isn't on screen any more.
+  if (connection !== applicationState.connection || applicationState.isShowingExamples) return true;
+  if (!isNewest()) return false;
+  if (result) {
+    problem = takeInAnswer(result, sent);
     // Everyone's name, even someone whose returns are all surprises hidden from this phone.
-    if (Array.isArray(result.people)) {
-      applicationState.householdPeople = result.people;
-      writeStorage(STORAGE_KEYS.householdPeople, result.people);
-    }
+    if (Array.isArray(result.people)) rememberHouseholdPeople(result.people);
     applicationState.hasLoadedOnce = true;
     applicationState.lastSyncedAt = Date.now();
-    applicationState.syncProblem = "";
-    writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
+    writeStorage(STORAGE_KEYS.lastSyncedAt, applicationState.lastSyncedAt);
     preloadPicturesForOpenReturns();
-    sendUnsentChanges();
-  } catch (error) {
-    applicationState.syncProblem = error.message || "Couldn't reach the Sheet.";
+    uploadKeptPictures();
   }
+  setSyncProblem(problem);
   renderEverythingOpen();
+  return true;
 }
-
-/* Changes wait here until the Sheet has them, so ticking and handing over work with no signal at the store. */
-let finishedSaves = 0;                // goes up with every save, so an older list never replaces newer changes
-let lastSave = Promise.resolve();     // saves go one after another, in the order they were made
-const changesBeingSent = new Set();
-
-/** The Sheet's list with this phone's unsent changes on top. A change to a return that was deleted meanwhile is dropped. */
-function withUnsentChanges(records) {
-  const unsent = applicationState.unsentChanges;
-  const merged = records.map(record => unsent[record.id] ? { ...record, ...unsent[record.id] } : record);
-  Object.keys(unsent).filter(id => !records.some(record => record.id === id)).forEach(id => {
-    if (unsent[id].id) merged.push(unsent[id]); else delete unsent[id];
-  });
-  return merged;
+/** The phone says whose it is, so the Sheet can leave out the other person's surprises. */
+async function askSheetForList(changes) {
+  const person = applicationState.personName;
+  if (!changes.length) return callSheet("list", { person });
+  if (!applicationState.sheetJoinsChanges) {
+    const list = await callSheet("list", { person });
+    if (!list.joinsChanges) return sendToOlderScript(list, changes);
+  }
+  try { return await callSheet("save", { person, changes }); }
+  catch (error) {
+    // The older script may have been put back. The next sync asks first.
+    if (error.isRefusal) applicationState.sheetJoinsChanges = false;
+    throw error;
+  }
 }
-/** Sends one return to the Sheet. With no signal the change is kept and sent later; any other failure is reported. */
-function sendRecord(recordId) {
-  changesBeingSent.add(recordId);
-  const sending = lastSave.then(async () => {
-    const changes = applicationState.unsentChanges[recordId];
-    const record = recordById(recordId);
-    try {
-      if (!changes || !record) return;
-      await callSheet("save", { returnRecord: record });
-      if (applicationState.unsentChanges[recordId] === changes) delete applicationState.unsentChanges[recordId];
-    } catch (error) {
-      if (!error.isNoSignal) { delete applicationState.unsentChanges[recordId]; throw error; }
-    } finally {
-      finishedSaves += 1;
-      changesBeingSent.delete(recordId);
-      writeStorage(STORAGE_KEYS.unsentChanges, applicationState.unsentChanges);
-      writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
+/** The script that was live before this app only takes whole returns, so they are joined here. Can go once nobody has that script any more. */
+async function sendToOlderScript(list, changes) {
+  const results = [];
+  let returns = list.returns;
+  for (const change of changes) {
+    const latest = returns.find(record => record.id === change.id);
+    const others = returns.filter(record => record !== latest);
+    results.push({ isGone: !latest && !change.isNew && !change.isDelete });
+    if (change.isDelete) {
+      if (latest) await callSheet("delete", { id: change.id });
+      returns = others;
+    } else if (change.isNew ? !latest : latest) {
+      const returnRecord = withChange(latest, change);
+      await callSheet("save", { returnRecord });
+      returns = [returnRecord, ...others];
     }
-  });
-  lastSave = sending.catch(() => {});
-  return sending;
+  }
+  return { ...(await callSheet("list", { person: applicationState.personName })), results };
 }
-function sendUnsentChanges() {
-  Object.keys(applicationState.unsentChanges).filter(id => !changesBeingSent.has(id)).forEach(id => sendRecord(id).catch(saveFailed));
+function rememberHouseholdPeople(people) {
+  applicationState.householdPeople = people;
+  writeStorage(STORAGE_KEYS.householdPeople, people);
 }
 
-/** Saves one return. The list on screen changes at once; the Sheet catches up a moment later. */
-async function saveRecord(record, changes = record) {
-  const index = applicationState.returnRecords.findIndex(existing => existing.id === record.id);
-  if (index >= 0) applicationState.returnRecords[index] = record; else applicationState.returnRecords.unshift(record);
-  renderEverythingOpen();
-  if (applicationState.isShowingExamples) return;
-  applicationState.unsentChanges[record.id] = { ...applicationState.unsentChanges[record.id], ...changes };
-  writeStorage(STORAGE_KEYS.unsentChanges, applicationState.unsentChanges);
-  await sendRecord(record.id);
-}
-async function updateRecord(recordId, changes) {
-  const record = applicationState.returnRecords.find(existing => existing.id === recordId);
-  if (!record) return;
-  const stamped = { ...changes, updatedAt: Date.now(), updatedBy: applicationState.personName };
-  await saveRecord({ ...record, ...stamped }, stamped);
-}
-async function deleteRecord(recordId) {
-  applicationState.returnRecords = applicationState.returnRecords.filter(existing => existing.id !== recordId);
-  delete applicationState.unsentChanges[recordId];
-  renderEverythingOpen();
-  if (applicationState.isShowingExamples) return;
-  await callSheet("delete", { id: recordId });
+/* =========================================================================
+   Changes made on this phone
+   Both of you can change the list at the same time, and stores often have no signal. So every change shows at once, is
+   kept on this phone in the order it was made, and never altered. It is sent with every sync until the Sheet has
+   answered. The Sheet joins it with what the other person did (see "How two people's changes are joined" in
+   apps-script/Code.gs); this phone only shows the result. Each waiting change is one of:
+     { changeId, id, by, madeAt, changes, times, notesBefore, statusBefore }   some cells of a return, and what this phone saw before
+     { changeId, id, by, madeAt, isNew, changes }                              a return added on this phone
+     { changeId, id, by, madeAt, isDelete }
+   ========================================================================= */
+/** Cells that only make sense together, so they always change together. Each group goes by its first name. The same list is in Code.gs. */
+const CELL_GROUPS = [
+  ["status", "returnedOn", "returnedBy", "refundedOn"],
+  ["deadlineDate", "deadlineIsEstimate"],
+  ["ownedBy", "isSurprise"],
+  ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText"]
+];
+function groupOf(field) { return CELL_GROUPS.find(group => group.includes(field)) || [field]; }
+/** When each group of cells was last changed, by whom, and what that person had seen: { at, by, saw }. */
+function changeTimesOf(record) { return record && record.changeTimes && typeof record.changeTimes === "object" ? record.changeTimes : {}; }
+/** A normal save takes a moment, so only a change that waits longer than this is worth a notice. */
+const WAIT_BEFORE_SAYING_UNSENT_MILLISECONDS = 5000;
+const appOpenedAt = Date.now();
+
+function keepWaitingChanges() {
+  applicationState.isStorageFull = !writeStorage(STORAGE_KEYS.waitingChanges, applicationState.waitingChanges.length ? applicationState.waitingChanges : null);
   writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
+}
+/** How many things somebody did on this phone that aren't on the shared list yet. A return and its picture count as one. */
+function unsentCount(waitingLongerThan = 0) {
+  return new Set(applicationState.waitingChanges.filter(change => Date.now() - Math.max(change.madeAt, appOpenedAt) >= waitingLongerThan).map(change => change.id + " " + change.madeAt)).size;
+}
+
+/** One change on top of a return, for showing it before the Sheet has answered. */
+function withChange(record, change) {
+  if (!record) return { ...change.changes };
+  if (change.isNew) return record;
+  const changes = { ...change.changes };
+  // A refund the other person noted isn't undone by somebody who hadn't seen it.
+  if (changes.status && record.status === STATUS.refunded && change.statusBefore !== STATUS.refunded) groupOf("status").forEach(field => { delete changes[field]; });
+  if (changes.notes !== undefined) changes.notes = joinNotes(change.notesBefore, changes.notes, record.notes || "");
+  return { ...record, ...changes, updatedAt: change.madeAt, updatedBy: change.by, changeTimes: { ...changeTimesOf(record), ...change.times } };
+}
+/** Shows a list with this phone's own waiting changes on top. */
+function showList(records) {
+  applicationState.waitingChanges.forEach(change => {
+    const others = records.filter(record => record.id !== change.id);
+    const record = records.find(candidate => candidate.id === change.id);
+    if (change.isDelete) records = others;
+    else if (record) records = records.map(candidate => (candidate === record ? withChange(record, change) : candidate));
+    else if (change.isNew) records = [withChange(null, change), ...others];
+  });
+  applicationState.returnRecords = [...records].sort((first, second) => (second.createdAt || 0) - (first.createdAt || 0));
+}
+/** The Sheet has answered: its list counts from here on. Answers the first change it couldn't take in, which stays waiting. */
+function takeInAnswer(result, sent) {
+  const results = result.results || [];
+  const goneIds = sent.filter((change, index) => (results[index] || {}).isGone).map(change => change.id);
+  const refused = sent.filter((change, index) => (results[index] || {}).error);
+  const before = applicationState.returnRecords;
+  applicationState.waitingChanges = applicationState.waitingChanges.filter(change => !goneIds.includes(change.id) && (!sent.includes(change) || refused.includes(change)));
+  // An older script answers this column with the word it finds in the cell.
+  showList(result.returns.map(record => (typeof record.isReplacement === "string" ? { ...record, isReplacement: record.isReplacement === "TRUE" } : record)));
+  keepWaitingChanges();
+  const news = [...new Set(goneIds)].map(id => before.find(record => record.id === id)).map(record => (record ? listName(record) : "That return") + " was taken off the list on the other phone")
+    .concat(before.flatMap(record => whatDidntStick(record, recordById(record.id), sent)));
+  if (news.length) showToast(news.join(". "));
+  // Gone from the list, or hidden from this phone now: its pictures go too.
+  if (before.some(record => !recordById(record.id))) forgetUnusedPictures();
+  return refused.length ? new Error(results[sent.indexOf(refused[0])].error) : null;
+}
+
+/** Changes on this phone show at once and go to the Sheet a moment later. Answers true when the Sheet has them, false when they are waiting for signal. */
+async function sendOrKeep(changes) {
+  if (applicationState.isShowingExamples) { renderEverythingOpen(); return true; }
+  changes.forEach(change => { change.changeId = Math.random().toString(36).slice(2, 10); });
+  applicationState.waitingChanges = [...applicationState.waitingChanges, ...changes];
+  keepWaitingChanges();
+  renderEverythingOpen();
+  setTimeout(renderEverythingOpen, WAIT_BEFORE_SAYING_UNSENT_MILLISECONDS + 100);
+  await syncFromSheet();
+  if (changes.some(hasKeptPicture) && !applicationState.syncProblem) await uploadKeptPictures();
+  return !changes.some(change => applicationState.waitingChanges.includes(change));
+}
+/** Picture cells whose picture is still only on this phone wait for it, on their own, so they hold up nothing else. */
+function splitOffPictures(change) {
+  const groups = [...new Set(Object.keys(change.changes).map(groupOf))];
+  const part = fields => Object.fromEntries(Object.entries(change.changes).filter(([field]) => fields.includes(field)));
+  const waitForPicture = groups.filter(group => group.some(field => isKeptPicture(change.changes[field])));
+  const waitingFields = waitForPicture.flat();
+  const common = { id: change.id, by: change.by, madeAt: change.madeAt };
+  const rest = part(groups.flat().filter(field => !waitingFields.includes(field)));
+  return [
+    ...(Object.keys(rest).length ? [{ ...change, changes: rest, ...(change.times ? { times: Object.fromEntries(Object.entries(change.times).filter(([name]) => !waitForPicture.some(group => group[0] === name))) } : {}) }] : []),
+    ...waitForPicture.map(group => ({ ...common, changes: part(group), times: { [group[0]]: (change.times || {})[group[0]] || { at: change.madeAt, by: change.by, saw: 0 } } }))
+  ];
+}
+function addRecord(newRecord) {
+  applicationState.returnRecords = [newRecord, ...applicationState.returnRecords.filter(record => record.id !== newRecord.id)];
+  return sendOrKeep(splitOffPictures({ id: newRecord.id, by: applicationState.personName, madeAt: Date.now(), isNew: true, changes: newRecord }));
+}
+/** "seen" is the return as it was on screen when this was changed, if that isn't how it is now. */
+async function updateRecord(recordId, changes, seen) {
+  const record = recordById(recordId);
+  if (!record) return true;
+  const by = applicationState.personName;
+  if (applicationState.isShowingExamples) {
+    applicationState.returnRecords = applicationState.returnRecords.map(existing => (existing === record ? { ...record, ...changes } : existing));
+    return sendOrKeep([]);
+  }
+  const madeAt = Date.now();
+  const times = {};
+  const wholeGroups = {};
+  Object.keys(changes).filter(field => !["updatedAt", "updatedBy", "createdAt", "addedBy"].includes(field)).map(groupOf).forEach(group => {
+    const [last, lastSeen] = [record, seen || record].map(version => changeTimesOf(version)[group[0]] || { at: 0, by: "", saw: 0 });
+    // Later than anything this phone has seen, whatever its clock says. Its own changes aren't news to it, only the other person's.
+    times[group[0]] = { at: Math.max(madeAt, last.at + 1, lastSeen.at + 1), by, saw: isSamePerson(lastSeen.by, by) ? lastSeen.saw : lastSeen.at };
+    group.forEach(field => { wholeGroups[field] = (field in changes ? changes : record)[field] ?? ""; });
+  });
+  if (!Object.keys(times).length) return true;
+  const change = { id: recordId, by, madeAt, changes: wholeGroups, times, notesBefore: (seen || record).notes || "", statusBefore: record.status };
+  applicationState.returnRecords = applicationState.returnRecords.map(existing => (existing === record ? withChange(record, change) : existing));
+  return sendOrKeep(splitOffPictures(change));
+}
+function deleteRecord(recordId) {
+  applicationState.returnRecords = applicationState.returnRecords.filter(existing => existing.id !== recordId);
+  applicationState.waitingChanges = applicationState.waitingChanges.filter(change => change.id !== recordId);
+  return sendOrKeep([{ id: recordId, by: applicationState.personName, madeAt: Date.now(), isDelete: true }]);
+}
+
+const STATUS_WORDS = { toReturn: "was put back on the list", returned: "was already marked as returned", refunded: "was already marked as refunded", kept: "was already marked as kept" };
+function sayItStays(record) { showToast(itStaysText(record, (changeTimesOf(record).status || {}).by || record.updatedBy)); }
+function itStaysText(record, by) {
+  return listName(record) + " " + STATUS_WORDS[record.status] + (by && !/^Gmail/.test(by) ? " by " + displayPerson(by).replace(/^You$/, "you") : "") + ", so that stays";
+}
+const CELL_WORDS = {
+  itemName: "the name", storeName: "the store", dropOffPlace: "where it goes back", deadlineDate: "the last day", orderNumber: "the order number", refundAmount: "the amount",
+  bringItems: "what to bring", assignedTo: "who takes it", ownedBy: "whose it is", codeImageFileId: "the code", receiptImageFileId: "the receipt photo", packingNeeded: "the packing", isReplacement: "what you get back"
+};
+/** What this person changed and isn't so any more, because of a change by somebody who hadn't seen it. One sentence each. */
+function whatDidntStick(before, now, justSent) {
+  if (!now) return [];
+  return Object.entries(changeTimesOf(before)).flatMap(([groupName, mine]) => {
+    const theirs = changeTimesOf(now)[groupName] || mine;
+    const me = applicationState.personName;
+    const fields = groupName === "status" ? ["status"] : groupOf(groupName);
+    // Until now nobody else could have seen what was only just sent.
+    const hadSeenIt = theirs.saw >= mine.at && !justSent.some(change => change.id === before.id && change.times && change.times[groupName]);
+    if (groupName === "notes" || !isSamePerson(mine.by, me) || isSamePerson(theirs.by, me) || hadSeenIt || fields.every(field => JSON.stringify(before[field] ?? "") === JSON.stringify(now[field] ?? ""))) return [];
+    if (groupName === "status") return itStaysText(now, theirs.by);
+    const isPerson = theirs.by && !/^Gmail/.test(theirs.by);
+    return (isPerson ? theirs.by : "The store") + " also changed " + (CELL_WORDS[groupName] || "something") + " of " + nameInSentence(now) + ", and " + (isPerson ? theirs.by + "'s change" : "that") + " stays";
+  });
+}
+/** Both of you wrote something in the notes: your lines, plus the ones that are new in theirs. The same function is in Code.gs. */
+function joinNotes(before, mine, theirs) {
+  if (theirs === before || theirs === mine) return mine;
+  if (mine === before) return theirs;
+  const [linesBefore, myLines, theirLines] = [before, mine, theirs].map(text => String(text || "").split("\n"));
+  return myLines.filter(line => theirLines.includes(line) || !linesBefore.includes(line))
+    .concat(theirLines.filter(line => !linesBefore.includes(line) && !myLines.includes(line))).filter(line => line.trim()).join("\n");
 }
 
 /* =========================================================================
@@ -273,6 +474,7 @@ const pictureStore = {
     }
     return this.databasePromise;
   },
+  async clear() { await Promise.all((await this.ids()).map(fileId => this.write(fileId, null))); },
   async read(fileId) {
     try {
       const database = await this.openDatabase();
@@ -283,39 +485,83 @@ const pictureStore = {
       });
     } catch (error) { return null; }
   },
+  async ids() {
+    try {
+      const database = await this.openDatabase();
+      return await new Promise(resolve => {
+        const request = database.transaction("pictures").objectStore("pictures").getAllKeys();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve([]);
+      });
+    } catch (error) { return []; }
+  },
+  /** Answers false when it couldn't be kept, for example because the phone is full. null takes it away. */
   async write(fileId, dataUrl) {
     try {
       const database = await this.openDatabase();
-      database.transaction("pictures", "readwrite").objectStore("pictures").put(dataUrl, fileId);
-    } catch (error) { /* the picture just downloads again next time */ }
+      return await new Promise(resolve => {
+        const transaction = database.transaction("pictures", "readwrite");
+        if (dataUrl === null) transaction.objectStore("pictures").delete(fileId); else transaction.objectStore("pictures").put(dataUrl, fileId);
+        transaction.oncomplete = () => resolve(true);
+        transaction.onerror = transaction.onabort = () => resolve(false);
+      });
+    } catch (error) { return false; }
   }
 };
 
 /** Starts loading a picture if it isn't on the phone yet. The screen redraws when it arrives. */
 async function ensurePictureLoaded(fileId) {
+  const connection = applicationState.connection;
   if (!fileId || applicationState.pictureUrls[fileId] || applicationState.picturesBeingLoaded[fileId]) return;
   applicationState.picturesBeingLoaded[fileId] = true;
   try {
     let dataUrl = await pictureStore.read(fileId);
-    if (!dataUrl && applicationState.connection) {
+    applicationState.picturesNotKept[fileId] = !dataUrl;
+    if (!dataUrl && applicationState.connection && !isKeptPicture(fileId)) {
       dataUrl = (await callSheet("image", { fileId })).dataUrl;
+      // Disconnected while it was on its way: nothing of that list stays here.
+      if (connection !== applicationState.connection) return;
       await pictureStore.write(fileId, dataUrl);
     }
     if (dataUrl) {
       applicationState.pictureUrls[fileId] = dataUrl;
+      await addWhiteEdge(dataUrl);
+      delete applicationState.picturesNotHere[fileId];
+      delete applicationState.picturesNotKept[fileId];
       renderEverythingOpen();
     }
   } catch (error) {
-    /* leave the placeholder; it tries again on the next sync */
+    // Says so in its place, and tries again on the next sync.
+    if (!applicationState.picturesNotHere[fileId]) { applicationState.picturesNotHere[fileId] = true; renderEverythingOpen(); }
   } finally {
     delete applicationState.picturesBeingLoaded[fileId];
   }
 }
-function preloadPicturesForOpenReturns() {
-  applicationState.returnRecords.filter(record => record.status === STATUS.toReturn).forEach(record => {
-    // A QR code read from the picture is redrawn from its text, so only other codes need the picture.
-    if (!(record.codeFormat === "qr_code" && record.codeText)) ensurePictureLoaded(record.codeCropFileId || record.codeImageFileId);
-  });
+/** One after another, what the counter can't do without first. The whole pictures and receipts are there for when a scan or a refund goes wrong. */
+async function preloadPicturesForOpenReturns() {
+  const open = applicationState.returnRecords.filter(record => record.status === STATUS.toReturn);
+  const needed = open.map(neededPictureOf).filter(Boolean);
+  // First see which ones this phone has, so it can say straight away which codes won't show without signal.
+  for (const fileId of new Set(needed)) {
+    if (applicationState.pictureUrls[fileId] || applicationState.picturesBeingLoaded[fileId]) continue;
+    const dataUrl = await pictureStore.read(fileId);
+    if (dataUrl) applicationState.pictureUrls[fileId] = dataUrl; else applicationState.picturesNotKept[fileId] = true;
+  }
+  if (needed.length) renderEverythingOpen();
+  const receipts = applicationState.returnRecords.filter(record => record.status === STATUS.returned).map(record => record.receiptImageFileId);
+  for (const fileId of new Set([...needed, ...open.map(record => record.codeImageFileId), ...receipts])) await ensurePictureLoaded(fileId);
+}
+/** The picture the counter can't do without. A QR code read from the picture is redrawn from its text, so that one needs none. */
+function neededPictureOf(record) {
+  return record.codeFormat === "qr_code" && record.codeText ? "" : record.codeCropFileId || record.codeImageFileId || "";
+}
+/** Without signal: whether every code shows at the store, and if not, which ones won't. A surprise isn't named. */
+function codesWithoutSignalText() {
+  const withCode = applicationState.returnRecords.filter(record => record.status === STATUS.toReturn && hasCode(record));
+  const missing = withCode.filter(record => applicationState.picturesNotKept[neededPictureOf(record)] && !applicationState.pictureUrls[neededPictureOf(record)]);
+  if (!missing.length) return "Codes still show at the store.";
+  const names = missing.map(nameInSentence).join(", ");
+  return (missing.length === 1 ? "The code for " + names + " isn't" : "These codes aren't") + " on this phone yet, so get signal before you go" + (missing.length === 1 ? "." : ": " + names + ".") + (withCode.length > missing.length ? " The other codes still show." : "");
 }
 function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -325,12 +571,60 @@ function blobToDataUrl(blob) {
     reader.readAsDataURL(blob);
   });
 }
-async function uploadPicture(blob, fileName) {
-  const dataUrl = await blobToDataUrl(blob);
+async function uploadPicture(dataUrl, fileName) {
+  const connection = applicationState.connection;
   const { fileId } = await callSheet("uploadImage", { dataUrl, fileName });
+  if (connection !== applicationState.connection) return fileId;
   applicationState.pictureUrls[fileId] = dataUrl;
   await pictureStore.write(fileId, dataUrl);
   return fileId;
+}
+
+/* A new picture is kept on this phone under a "local:" id. It is uploaded on its own, after a sync got through, and the
+   id from the Sheet takes its place; only then does the change that names it go out. */
+const PICTURE_FILES = { codeImageFileId: "screenshot.jpg", codeCropFileId: "code.png", receiptImageFileId: "receipt.jpg" };
+function isKeptPicture(fileId) { return String(fileId || "").startsWith("local:"); }
+async function keepPicture(blob, fileName) {
+  const dataUrl = await blobToDataUrl(blob);
+  const localId = "local:" + newRecordId();
+  // No room to keep it on the phone: then it has to go up right now.
+  if (!(await pictureStore.write(localId, dataUrl))) return uploadPicture(dataUrl, fileName);
+  applicationState.pictureUrls[localId] = dataUrl;
+  return localId;
+}
+function keptPicturesIn(change) {
+  return Object.keys(PICTURE_FILES).map(field => ({ field, localId: (change.changes || {})[field], change })).filter(picture => isKeptPicture(picture.localId));
+}
+function hasKeptPicture(change) { return keptPicturesIn(change).length > 0; }
+let uploadingPictures = null;
+function uploadKeptPictures() {
+  uploadingPictures = uploadingPictures || uploadEachKeptPicture().finally(() => { uploadingPictures = null; });
+  return uploadingPictures;
+}
+async function uploadEachKeptPicture() {
+  const connection = applicationState.connection;
+  let hasUploaded = false;
+  const tried = new Set();
+  for (;;) {
+    const next = applicationState.waitingChanges.flatMap(keptPicturesIn).find(picture => !tried.has(picture.localId));
+    if (!next || connection !== applicationState.connection) break;
+    tried.add(next.localId);
+    try {
+      const dataUrl = applicationState.pictureUrls[next.localId] || await pictureStore.read(next.localId);
+      // Gone from this phone (its storage was cleared): the rest of the change still counts.
+      const fileId = dataUrl ? await uploadPicture(dataUrl, ((recordById(next.change.id) || {}).itemName || "Return") + " " + PICTURE_FILES[next.field]) : "";
+      const { draft, returnRecords, waitingChanges } = applicationState;
+      [...waitingChanges.map(change => change.changes), ...returnRecords, draft, draft && draft.original].filter(Boolean)
+        .forEach(values => Object.keys(PICTURE_FILES).forEach(name => { if (values[name] === next.localId) values[name] = fileId; }));
+      keepWaitingChanges();
+      pictureStore.write(next.localId, null);
+      hasUploaded = true;
+    } catch (error) {
+      // Tried again after the next sync. Without signal the others won't get through either.
+      if (!error.isRefusal) break;
+    }
+  }
+  if (hasUploaded) await syncFromSheet();
 }
 
 /** Builds the best picture of a return's code: a crisp redrawn QR code when
@@ -341,24 +635,30 @@ function codePictureHtml(record, purpose) {
       const qr = window.qrcode(0, "M");
       qr.addData(record.codeText);
       qr.make();
-      return qr.createSvgTag({ cellSize: 8, margin: purpose === "thumb" ? 0 : 4, scalable: true });
+      // The white edge has to be four squares wide, or a scanner can miss a dense code on a dark screen.
+      return qr.createSvgTag({ cellSize: 8, margin: purpose === "thumb" ? 0 : 32, scalable: true }).replace("<svg ", '<svg role="img" aria-label="' + escapeHtml("Return code for " + listName(record)) + '" ');
     } catch (error) { /* fall through to the picture */ }
   }
   const localUrl = record.localCropUrl || record.localImageUrl;
-  if (localUrl) return '<img alt="Return code" src="' + escapeHtml(localUrl) + '">';
+  if (localUrl) return '<img alt="Return code" src="' + escapeHtml(purpose === "thumb" ? localUrl : withWhiteEdge(localUrl)) + '">';
   const fileId = record.codeCropFileId || record.codeImageFileId;
   if (!fileId) return "";
   const dataUrl = applicationState.pictureUrls[fileId];
-  if (dataUrl && dataUrl.startsWith("data:image/")) return '<img alt="Return code for ' + escapeHtml(record.itemName) + '" src="' + escapeHtml(dataUrl) + '">';
+  if (dataUrl && dataUrl.startsWith("data:image/")) return "<img" + (record.codeCropFileId ? "" : ' class="whole-picture"') + ' alt="Return code for ' + escapeHtml(listName(record)) + '" src="' + escapeHtml(purpose === "thumb" ? dataUrl : withWhiteEdge(dataUrl)) + '">';
   ensurePictureLoaded(fileId);
-  return "<span>Loading the code</span>";
+  return "<p>" + loadingText(fileId, "code") + "</p>";
 }
+function loadingText(fileId, what) {
+  return applicationState.picturesNotHere[fileId] ? "The " + what + " isn't on this phone yet. It loads as soon as there's signal." : "Loading the " + what;
+}
+/** True when the code on screen isn't the picture itself, so showing the picture is worth offering. */
+function isPictureRedrawn(record) { return Boolean(record.codeText || record.codeCropFileId || record.localCropUrl); }
 function originalScreenshotHtml(record) {
-  if (record.localImageUrl) return '<img alt="Original screenshot" src="' + escapeHtml(record.localImageUrl) + '">';
+  if (record.localImageUrl) return '<img class="whole-picture" alt="Original screenshot" src="' + escapeHtml(withWhiteEdge(record.localImageUrl)) + '">';
   const dataUrl = applicationState.pictureUrls[record.codeImageFileId];
-  if (dataUrl) return '<img alt="Original screenshot" src="' + escapeHtml(dataUrl) + '">';
+  if (dataUrl) return '<img class="whole-picture" alt="Original screenshot" src="' + escapeHtml(withWhiteEdge(dataUrl)) + '">';
   ensurePictureLoaded(record.codeImageFileId);
-  return '<p>Loading the picture</p>';
+  return "<p>" + loadingText(record.codeImageFileId, "picture") + "</p>";
 }
 
 /* Picture processing on the phone */
@@ -376,7 +676,11 @@ async function shrinkImage(image, longestSide) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(image.naturalWidth * scale);
   canvas.height = Math.round(image.naturalHeight * scale);
-  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  const context = canvas.getContext("2d");
+  // A JPEG has no see-through parts: without white under it, a code on a see-through background would turn all black.
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
   return canvasToBlob(canvas, "image/jpeg", 0.88);
 }
 /** Cuts out just the code, with a white margin, for a clean scan at the counter. */
@@ -394,6 +698,33 @@ async function cropImage(image, box) {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, left, top, width, height, 0, 0, width, height);
   return canvasToBlob(canvas, "image/png");
+}
+/**
+ * A scanner needs white all around a code, and a picture cut close to it has none: on the dark card it wouldn't scan.
+ * The same picture with a white edge is made once, and shown from then on.
+ */
+const picturesWithEdge = new Map();
+function withWhiteEdge(address) {
+  if (!picturesWithEdge.has(address)) addWhiteEdge(address).then(renderEverythingOpen);
+  return picturesWithEdge.get(address) || address;
+}
+async function addWhiteEdge(address) {
+  if (picturesWithEdge.has(address)) return;
+  picturesWithEdge.set(address, address);
+  try {
+    const image = new Image();
+    image.src = address;
+    await image.decode();
+    const edge = Math.max(16, Math.round(image.naturalWidth * 0.12));
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth + edge * 2;
+    canvas.height = image.naturalHeight + edge * 2;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, edge, edge);
+    picturesWithEdge.set(address, canvas.toDataURL("image/png"));
+  } catch (error) { /* it is shown as it is */ }
 }
 /** Reads a QR code or barcode from the picture with Chrome's built-in reader. */
 async function detectCode(image) {
@@ -415,7 +746,7 @@ async function detectCode(image) {
    Example returns, for trying the app before it's connected
    ========================================================================= */
 function exampleReturns() {
-  const me = applicationState.personName || "You";
+  const me = myName();
   const example = (id, itemName, dropOffPlace, days, more) => ({ id: "example-" + id, itemName, storeName: "Amazon", dropOffPlace, deadlineDate: addDaysToToday(days), status: STATUS.toReturn, codeFormat: "qr_code", codeText: "EXAMPLE-RETURN-" + id, bringItems: ["The item"], ownedBy: me, createdAt: Date.now() - id * 1e8, ...more });
   return [
     example(1, "Rain jacket, size M", "UPS Store", 2, { packingNeeded: "none", refundAmount: "49.99" }),
@@ -452,7 +783,8 @@ function groupReturns(records) {
   const byDeadline = (first, second) => (first.deadlineDate || "9999").localeCompare(second.deadlineDate || "9999");
   return {
     toReturn: records.filter(record => record.status === STATUS.toReturn).sort(byDeadline),
-    waitingForRefund: records.filter(record => record.status === STATUS.returned).sort((first, second) => (first.returnedOn || "").localeCompare(second.returnedOn || "")),
+    // What a store says it never got comes first: that one costs money.
+    waitingForRefund: records.filter(record => record.status === STATUS.returned).sort((first, second) => Boolean(storeWarningOf(second)) - Boolean(storeWarningOf(first)) || (first.returnedOn || "").localeCompare(second.returnedOn || "")),
     finished: records.filter(record => record.status === STATUS.refunded || record.status === STATUS.kept)
   };
 }
@@ -461,7 +793,8 @@ function isUrgent(record) {
   return record.status === STATUS.toReturn && days !== null && days <= DAYS_UNTIL_URGENT;
 }
 function isRefundLate(record) {
-  return record.status === STATUS.returned && Boolean(record.returnedOn) && daysFromToday(record.returnedOn) <= -DAYS_TO_WAIT_FOR_REFUND;
+  // A swap brings no money, and when the store says it never got it, that is the news.
+  return !isMoneylessSwap(record) && !storeWarningOf(record) && record.status === STATUS.returned && Boolean(record.returnedOn) && daysFromToday(record.returnedOn) <= -DAYS_TO_WAIT_FOR_REFUND;
 }
 
 /* =========================================================================
@@ -540,26 +873,47 @@ function fullName(record) {
   if (!isNameless(record)) return record.itemName;
   return record.storeName ? record.storeName + " return" : "Unnamed return";
 }
-/** "Yours" or "Kelsey's". Empty when only one person uses the app. */
+/** The name inside a message or warning. */
+function nameInSentence(record) { return record.isSurprise ? "a surprise" : fullName(record); }
+/** "Yours" or "Alex's". Empty when only one person uses the app. */
 function whoseText(record) {
   const owner = ownerOf(record);
   if (!owner || knownPeople().length < 2) return "";
-  return owner === applicationState.personName ? "Yours" : owner + "'s";
+  return isMe(owner) ? "Yours" : owner + "'s";
 }
 /** "Dec 7, 14 days ago". */
 function dateAndAge(dateString) {
   const days = -daysFromToday(dateString);
   return shortDate(dateString) + (days === 0 ? ", today" : days === 1 ? ", yesterday" : ", " + days + " days ago");
 }
-function isReturnedToday(record) { return record.status === STATUS.returned && record.returnedOn === todayAsDateString(); }
+/** A return the store charged for may never have been handed over, so there isn't always a date. */
+function returnedText(record) { return record.returnedOn ? "Returned " + dateAndAge(record.returnedOn) : "No hand-over date"; }
+/** For screen readers: which return a button that says the same as its neighbours is about. */
+function aboutItem(label, record) { return ' aria-label="' + escapeHtml(label + ": " + listName(record)) + '"'; }
+function isReturnedToday(record) { return (record.status === STATUS.returned || (record.status === STATUS.refunded && isPaidAlready(record) && record.refundedOn === record.returnedOn)) && record.returnedOn === todayAsDateString(); }
 function recordById(recordId) { return applicationState.returnRecords.find(record => record.id === recordId); }
 
 /** Redraws only when the words changed, so an open fold, a confirm or the keyboard focus survives the 30-second refresh. */
 const lastHtmlByElement = new WeakMap();
+const CAN_HAVE_FOCUS = "button, a[href], summary";
 function setHtml(element, html) {
-  if (lastHtmlByElement.get(element) === html) return;
+  if (lastHtmlByElement.get(element) === html) return false;
   lastHtmlByElement.set(element, html);
+  // The keyboard stays on the same button when it is still there, otherwise on what took its place.
+  const keyOf = control => control.id + JSON.stringify(control.dataset) + control.tagName;
+  const before = element.contains(document.activeElement) && document.activeElement.matches(CAN_HAVE_FOCUS) ? [keyOf(document.activeElement), [...element.querySelectorAll(CAN_HAVE_FOCUS)].indexOf(document.activeElement)] : null;
   element.innerHTML = html;
+  if (before) {
+    // Never something inside a closed fold: the focus would be nowhere.
+    const controls = [...element.querySelectorAll(CAN_HAVE_FOCUS)].filter(control => control.checkVisibility());
+    const next = controls.find(control => keyOf(control) === before[0]) || controls[Math.min(before[1], controls.length - 1)];
+    if (next) next.focus({ preventScroll: true }); else focusHeading(element.closest(".place, .sheet"));
+  }
+  return true;
+}
+function focusHeading(container) {
+  const heading = container && container.querySelector("h1");
+  if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
 }
 
 /* =========================================================================
@@ -568,18 +922,23 @@ function setHtml(element, html) {
    whoever bought what, and its one button shows the codes for it. The button stays above the menu however
    long the pile is.
    ========================================================================= */
+/** No list has arrived on this phone yet, so nothing may be said about what is or isn't on it. */
+function isListLoading() { return !applicationState.hasLoadedOnce && !applicationState.lastSyncedAt && !applicationState.isShowingExamples && !applicationState.returnRecords.length; }
+function loadingCardHtml() {
+  return applicationState.syncProblem ? '<div class="ui-card"><p>Your list hasn\'t loaded yet. ' + escapeHtml(applicationState.syncProblem) + "</p>" + tryAgainButtonHtml(true) + "</div>" : '<div class="ui-card"><p>Loading your returns</p></div>';
+}
 const DAYS_WORTH_POINTING_OUT = 14;
 const NO_PLACE = "Drop-off not set";
 
-/** Every store with something to return: anything due in the next few days first, then the biggest pile. No store yet comes last. */
+/** Every store with something to return: a warning from the store first, then anything due in the next few days, then the biggest pile. No store yet comes last. */
 function pilesToReturn() {
   // Late first, then by date; this phone's person's own before the other's, so each finds their boxes quickly.
   // The codes at the counter come in this same order.
-  const isMine = record => ownerOf(record) === applicationState.personName;
+  const isMine = record => isMe(ownerOf(record));
   const toReturn = groupReturns(applicationState.returnRecords).toReturn.sort((first, second) =>
     (first.deadlineDate || "9999").localeCompare(second.deadlineDate || "9999") || Number(isMine(second)) - Number(isMine(first)));
   const piles = [...new Set(toReturn.map(placeOfRecord))].map(place => ({ place, records: toReturn.filter(record => placeOfRecord(record) === place) }));
-  const rank = pile => pile.place === NO_PLACE ? 2 : pile.records.some(record => isUrgent(record) && !isLate(record)) ? 0 : 1;
+  const rank = pile => pile.records.some(storeWarningOf) ? 0 : pile.place === NO_PLACE ? 3 : pile.records.some(record => isUrgent(record) && !isLate(record)) ? 1 : 2;
   return piles.sort((first, second) => rank(first) - rank(second) || second.records.length - first.records.length);
 }
 function selectedPile(piles) { return piles.find(pile => pile.place === applicationState.selectedPlace) || piles[0]; }
@@ -594,9 +953,9 @@ function pickPlace(place) {
 /* Ticking a return says "I'm taking it", so the other phone sees it. Ticks on your own surprises never leave this phone. */
 function isTicked(record) {
   if (record.isSurprise) return applicationState.tickedSurpriseIds.includes(record.id);
-  return Boolean(record.assignedTo) && record.assignedTo === applicationState.personName;
+  return isMe(record.assignedTo);
 }
-function isWithSomeoneElse(record) { return !record.isSurprise && Boolean(record.assignedTo) && record.assignedTo !== applicationState.personName; }
+function isWithSomeoneElse(record) { return !record.isSurprise && Boolean(record.assignedTo) && !isMe(record.assignedTo); }
 document.addEventListener("change", event => {
   const ids = event.target.dataset && event.target.dataset.tick;
   if (!ids) return;
@@ -609,7 +968,7 @@ document.addEventListener("change", event => {
     applicationState.tickedSurpriseIds = isOn ? [...others, ...surpriseIds] : others;
     writeStorage(STORAGE_KEYS.tickedSurprises, applicationState.tickedSurpriseIds);
   }
-  records.filter(record => !record.isSurprise).forEach(record => updateRecord(record.id, { assignedTo: isOn ? applicationState.personName : "" }).catch(saveFailed));
+  records.filter(record => !record.isSurprise).forEach(record => updateRecord(record.id, { assignedTo: isOn ? myName() : "" }));
   // Drawn again even when nothing changed, so the tick shows what's true.
   lastHtmlByElement.delete(elementById("pile"));
   renderReturnPlace();
@@ -624,20 +983,28 @@ function sharedDate(records) {
   const [date, count] = Object.entries(counts).sort((first, second) => second[1] - first[1])[0] || [];
   return count > 1 ? date : "";
 }
+/** For what is late or has to go back in the next days, on a list. */
+function dueSoonText(record) {
+  const days = daysFromToday(record.deadlineDate);
+  return days < 0 ? plural(-days, "day") + " late" : "Due " + (days === 0 ? "today" : days === 1 ? "tomorrow" : friendlyDate(record.deadlineDate));
+}
 /** The short line under a name: only what tells this return apart from the others in its pile. */
 function rowNoteHtml(record, pile, commonDate) {
   const parts = [];
   if (isWithSomeoneElse(record)) parts.push(escapeHtml(record.assignedTo) + " is taking it");
   const days = daysFromToday(record.deadlineDate);
   if (days === null) parts.push("No date");
-  else if (days < 0) parts.push('<span class="app-late">' + plural(-days, "day") + " late</span>");
-  else if (days <= DAYS_UNTIL_URGENT) parts.push('<span class="app-warn">Due ' + (days === 0 ? "today" : days === 1 ? "tomorrow" : escapeHtml(friendlyDate(record.deadlineDate))) + "</span>");
+  else if (isUrgent(record)) parts.push('<span class="' + returnByClass(record) + '">' + escapeHtml(dueSoonText(record)) + "</span>");
   else if (record.deadlineDate !== commonDate) parts.push("Due " + escapeHtml(friendlyDate(record.deadlineDate)));
   if (new Set(pile.map(other => other.storeName)).size > 1 && record.dropOffPlace !== "Same store" && record.storeName && !isNameless(record)) parts.push(escapeHtml(record.storeName));
-  if (record.refundAmount) parts.push(escapeHtml(formatMoney(record.refundAmount)));
-  const twins = pile.filter(other => !other.isSurprise && listName(other) === listName(record) && ownerOf(other) === ownerOf(record) && String(other.refundAmount) === String(record.refundAmount));
+  if (isMoneylessSwap(record)) parts.push("Swap"); else if (record.refundAmount) parts.push(escapeHtml(formatMoney(record.refundAmount)));
+  const twins = pile.filter(other => !other.isSurprise && listName(other) === listName(record) && isSamePerson(ownerOf(other), ownerOf(record)) && String(other.refundAmount) === String(record.refundAmount));
   if (twins.length > 1) parts.push((twins.indexOf(record) + 1) + " of " + twins.length);
   return parts.join(", ");
+}
+/** What the store said that needs somebody to act, under the return's own line. */
+function storeWarningHtml(record) {
+  return storeWarningOf(record) ? '<small class="app-late">' + (isCharged(record) ? "The store charged you for this" : isTurnedDown(record) ? "The store turned this down" : "The store will charge you for this") + "</small>" : "";
 }
 function pileRowHtml(record, pile, commonDate, canTick) {
   const id = escapeHtml(record.id);
@@ -645,28 +1012,31 @@ function pileRowHtml(record, pile, commonDate, canTick) {
   const missing = !record.dropOffPlace ? ["where", "Pick store"] : !hasCode(record) && !needsPrintedLabel(record) ? ["picture", "Add code"] : null;
   return '<div class="pile-row">' +
     (canTick ? tickHtml([record], "Taking " + listName(record)) : "") +
-    '<button type="button" class="app-row" data-open-return="' + id + '"><span><b>' + name + "</b><small>" + rowNoteHtml(record, pile, commonDate) + "</small></span></button>" +
-    (missing ? '<button type="button" class="app-button" data-edit-step="' + missing[0] + '" data-return-id="' + id + '">' + missing[1] + "</button>" : "") + "</div>";
+    '<button type="button" class="app-row" data-open-return="' + id + '"><span><b>' + name + "</b><small>" + rowNoteHtml(record, pile, commonDate) + "</small>" + storeWarningHtml(record) + "</span></button>" +
+    (missing ? '<button type="button" class="app-button" data-edit-step="' + missing[0] + '" data-return-id="' + id + '"' + aboutItem(missing[1], record) + ">" + missing[1] + "</button>" : "") + "</div>";
 }
 
 /** One packing group in its own colour, with what belongs to it set in from its edge. The tick on its head takes the whole group. */
-function packingGroupsHtml(records, insideHtmlFor, canTick) {
+function packingGroupsHtml(records, insideHtmlFor, canTick, headingTag) {
   return PACKING_GROUPS.map(group => {
     const inGroup = records.filter(record => packingGroupOf(record) === group);
     if (!inGroup.length) return "";
-    return '<div class="ui-card ui-group ' + group.colourClass + '"><div class="ui-group__head">' + '<span class="ui-icon">' + ICONS[group.icon] + '</span><div><h3 class="app-heading">' + escapeHtml(group.title) + '</h3><p class="packing-hint">' + escapeHtml(group.hint) + "</p></div>" +
+    return '<div class="ui-card ui-group ' + group.colourClass + '"><div class="ui-group__head">' + '<span class="ui-icon">' + ICONS[group.icon] + '</span><div><' + headingTag + ' class="app-heading">' + escapeHtml(group.title) + "</" + headingTag + '><p class="packing-hint">' + escapeHtml(group.hint) + "</p></div>" +
       (canTick && inGroup.length > 1 ? tickHtml(inGroup, "Taking all of these: " + group.title) : "") + '</div><div class="ui-group__section">' + insideHtmlFor(inGroup) + "</div></div>";
   }).join("");
 }
 /** Surprises stay off the main list, even on their owner's phone: a package and how many there are. */
 function surpriseRowHtml(records, canTick) {
+  const withWarning = records.find(storeWarningOf);
   return '<div class="ui-card row-list"><div class="pile-row">' + (canTick ? tickHtml(records, "Taking your surprises") : "") +
-    '<button type="button" class="app-row" data-open-surprises><span class="surprise"><span class="ui-icon">' + ICONS.box + "</span><b>" + plural(records.length, "surprise") + "</b></span></button></div></div>";
+    '<button type="button" class="app-row" data-open-surprises><span class="surprise"><span class="ui-icon">' + ICONS.box + "</span>" + "<span><b>" + plural(records.length, "surprise") + "</b>" + (isUrgent(records[0]) ? '<small class="' + returnByClass(records[0]) + '">' + escapeHtml(dueSoonText(records[0])) + "</small>" : "") + (withWarning ? storeWarningHtml(withWarning) : "") + "</span></span></button></div></div>";
 }
 /** A tick for one return, or for several at once. */
 function tickHtml(records, label) {
+  // What the other person is taking stays theirs, so it doesn't keep a group from being ticked.
+  const mine = records.filter(record => !isWithSomeoneElse(record));
   const ids = records.map(record => record.id).join(",");
-  return '<label class="tick"><input type="checkbox" data-tick="' + escapeHtml(ids) + '" aria-label="' + escapeHtml(label) + '"' + (records.every(isTicked) ? " checked" : "") + '><span aria-hidden="true"></span></label>';
+  return '<label class="tick"><input type="checkbox" data-tick="' + escapeHtml(ids) + '" aria-label="' + escapeHtml(label) + '"' + (mine.length && mine.every(isTicked) ? " checked" : "") + '><span aria-hidden="true"></span></label>';
 }
 
 /** The one button: codes for what's ticked, or for the whole pile when nothing is. */
@@ -696,7 +1066,7 @@ function renderPile(piles, isLoading) {
   if (!piles.length) {
     setHtml(picker, "");
     setHtml(elementById("pile-button"), "");
-    setHtml(list, isLoading ? '<div class="ui-card"><p>Loading your returns</p></div>'
+    setHtml(list, isLoading ? loadingCardHtml()
       : '<div class="ui-card"><p>Returns that come by email show up here by themselves. For anything else, add a screenshot of the code.</p>' +
         '<button type="button" class="app-button app-button--next" data-go-place="add">Add a return</button></div>');
     return;
@@ -705,7 +1075,7 @@ function renderPile(piles, isLoading) {
   setHtml(picker, piles.map(({ place, records }) => {
     const late = records.filter(isLate).length;
     const soon = records.filter(record => isUrgent(record) && !isLate(record)).length;
-    return '<button type="button" data-pick-place="' + escapeHtml(place) + '" aria-pressed="' + (place === pile.place) + '"><span>' + escapeHtml(place === NO_PLACE ? "No store" : place) + "<small>" + records.length + (soon ? ", " + soon + " due soon" : late ? ", " + late + " late" : " to return") + "</small></span></button>";
+    return '<button type="button" data-pick-place="' + escapeHtml(place) + '" aria-pressed="' + (place === pile.place) + '"><span>' + escapeHtml(place === NO_PLACE ? "No store" : place) + "<small>" + records.length + (records.some(storeWarningOf) ? ", store warning" : soon ? ", " + soon + " due soon" : late ? ", " + late + " late" : " to return") + "</small></span></button>";
   }).join(""));
 
   const commonDate = sharedDate(pile.records);
@@ -714,16 +1084,16 @@ function renderPile(piles, isLoading) {
   // Each person's own returns stay together, this phone's person first. Inside, what can just be dropped off comes first.
   const named = pile.records.filter(record => !record.isSurprise);
   const surprises = pile.records.filter(record => record.isSurprise);
-  const owners = [...new Set([applicationState.personName, ...named.map(ownerOf)])];
+  const owners = [...withoutDoubles([myName(), ...named.map(ownerOf)]), ""];
   const isShared = knownPeople().length > 1;
   const row = record => pileRowHtml(record, pile.records, commonDate, canTick);
   setHtml(list, (hint ? "<p>" + escapeHtml(hint) + "</p>" : "") + '<div class="people">' + owners.map(owner => {
-    const theirs = named.filter(record => ownerOf(record) === owner);
-    const ownSurprises = owner === applicationState.personName ? surprises : [];
+    const theirs = named.filter(record => isSamePerson(ownerOf(record), owner));
+    const ownSurprises = isMe(owner) ? surprises : [];
     if (!theirs.length && !ownSurprises.length) return "";
-    const heading = !owner ? "No name on it" : owner === applicationState.personName ? "Yours" : owner + "'s";
+    const heading = !owner ? "No name on it" : isMe(owner) ? "Yours" : owner + "'s";
     return '<section class="stack person" aria-label="' + escapeHtml(heading) + '">' + (isShared ? '<h2 class="app-heading">' + escapeHtml(heading) + " (" + (theirs.length + ownSurprises.length) + ")</h2>" : "") +
-      packingGroupsHtml(theirs, records => records.map(row).join(""), canTick) +
+      packingGroupsHtml(theirs, records => records.map(row).join(""), canTick, isShared ? "h3" : "h2") +
       (ownSurprises.length ? surpriseRowHtml(ownSurprises, canTick) : "") + "</section>";
   }).join("") + "</div>");
   setHtml(elementById("pile-button"), pileButtonHtml(pile));
@@ -731,57 +1101,127 @@ function renderPile(piles, isLoading) {
 
 function renderReturnPlace() {
   const isExamples = applicationState.isShowingExamples;
-  const isLoading = !applicationState.hasLoadedOnce && !isExamples && !applicationState.returnRecords.length && !applicationState.syncProblem;
+  const isLoading = isListLoading();
   renderPile(pilesToReturn(), isLoading);
 
   // Handed over today: still here until tomorrow, so a wrong scan can be put right before leaving the counter.
-  const { waitingForRefund } = groupReturns(applicationState.returnRecords);
-  const returnedToday = waitingForRefund.filter(isReturnedToday);
+  const { toReturn, waitingForRefund } = groupReturns(applicationState.returnRecords);
+  const returnedToday = applicationState.returnRecords.filter(isReturnedToday);
   setHtml(elementById("returned-today"), returnedToday.length ? '<h2 class="app-heading">Returned today</h2><div class="ui-card row-list">' + returnedToday.map(undoLineHtml).join("") + "</div>" : "");
 
-  const lateRefunds = waitingForRefund.filter(isRefundLate);
+  // Also one that is still to go back: its own row can be in the pile of another store.
+  const missingReturns = [...toReturn, ...waitingForRefund].filter(storeWarningOf);
+  const lateRefunds = waitingForRefund.filter(record => isRefundLate(record) || storeWarningOf(record));
+  const oddRefunds = applicationState.returnRecords.filter(record => !record.isSurprise && isRefundNewsUnseen(record));
   const badge = elementById("refunds-count");
-  badge.hidden = !lateRefunds.length;
-  badge.textContent = String(lateRefunds.length);
-  badge.setAttribute("aria-label", plural(lateRefunds.length, "late refund"));
-  setHtml(elementById("refund-notice"), lateRefunds.length ? '<div class="app-notice"><p>' + (lateRefunds.length === 1 ? "The refund for " + escapeHtml(lateRefunds[0].isSurprise ? "a surprise" : listName(lateRefunds[0])) + " is late." : lateRefunds.length + " refunds are late.") +
+  const toLookInto = lateRefunds.length + oddRefunds.length;
+  badge.hidden = !toLookInto;
+  badge.textContent = String(toLookInto);
+  badge.setAttribute("aria-label", plural(toLookInto, "refund") + " to look into");
+  setHtml(elementById("refund-notice"), missingReturns.length ? missingReturns.map(storeWarningNoticeHtml).join("") : lateRefunds.length ? '<div class="app-notice"><p>' + (lateRefunds.length === 1 ? "The refund for " + escapeHtml(nameInSentence(lateRefunds[0])) + " is late." : lateRefunds.length + " refunds are late.") +
+    '</p><button type="button" class="app-button" data-go-place="refunds">See refunds</button></div>'
+    : oddRefunds.length ? '<div class="app-notice"><p>' + escapeHtml(oddRefunds.length === 1 ? "The refund for " + nameInSentence(oddRefunds[0]) + " came: " + refundNewsOf(oddRefunds[0]) + "." : oddRefunds.length + " refunds came, but not the way you'd expect.") +
     '</p><button type="button" class="app-button" data-go-place="refunds">See refunds</button></div>' : "");
+  renderUnfinishedNotice();
 
   elementById("example-banner").hidden = !isExamples;
   const syncProblem = elementById("sync-problem");
-  syncProblem.hidden = !applicationState.syncProblem || isExamples;
-  if (!syncProblem.hidden) setHtml(syncProblem, "<p>" + (applicationState.syncProblem === "Couldn't reach the family's list." ? "No signal. Codes still work, and what you mark is sent later." : escapeHtml(applicationState.syncProblem)) + '</p><button type="button" class="app-button" data-refresh>Try again</button>');
+  // Before the first list, the card in place of the pile says it.
+  const waitingCount = unsentCount(applicationState.syncProblem ? 0 : WAIT_BEFORE_SAYING_UNSENT_MILLISECONDS);
+  const waitingText = waitingCount ? plural(waitingCount, "change") + " made on this phone " + (waitingCount === 1 ? "is kept here. It " : "are kept here. They ") + whenSentText().replace("goes", waitingCount === 1 ? "goes" : "go") : "";
+  syncProblem.hidden = !applicationState.syncProblem && !waitingCount || isExamples || isLoading;
+  if (!syncProblem.hidden) {
+    const listText = "This list is from " + (applicationState.lastSyncedAt ? syncTimeText() : "an earlier visit") + ".";
+    setHtml(syncProblem, "<p>" + escapeHtml(!applicationState.syncProblem ? waitingText : (applicationState.syncProblem === NO_ANSWER ? "No signal." : applicationState.syncProblem) + " " + codesWithoutSignalText() + " " + (waitingText || "What you mark is sent later.") + " " + listText) + "</p>" + tryAgainButtonHtml(false));
+  }
+}
+function storeWarningNoticeHtml(record) {
+  const store = record.storeName || "The store";
+  const text = isTurnedDown(record) ? store + " turned down " + nameInSentence(record) + ", so no money is coming."
+    : store + " says it never got " + nameInSentence(record) + " back, and " + (isCharged(record) ? "charged you for it." : "will charge you for it.");
+  return '<div class="app-notice app-notice--fault"><p>' + escapeHtml(text) + '</p><button type="button" class="app-button" data-open-return="' + escapeHtml(record.id) + '"' + aboutItem("See what to do", record) + ">See what to do</button></div>";
 }
 /** One handed-over return with its Undo, on the list and at the end of a store trip. */
 function undoLineHtml(record) {
-  return '<div class="line"><button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(listName(record)) + "</b></span></button>" +
-    '<button type="button" class="app-button" data-undo-returned="' + escapeHtml(record.id) + '">Undo</button></div>';
+  return '<div class="line"><button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(listName(record)) + "</b></span></button>" + undoButtonHtml(record) + "</div>";
 }
+function undoButtonHtml(record) {
+  return '<button type="button" class="app-button" data-undo-returned="' + escapeHtml(record.id) + '"' + aboutItem("Undo", record) + ">Undo</button>";
+}
+/** Trying again can't help when the connect link was replaced. */
+function tryAgainButtonHtml(isNextStep) {
+  return '<button type="button" class="app-button' + (isNextStep ? " app-button--next" : "") + '" ' + (applicationState.isLinkOutOfDate ? "data-new-link>Paste the new link" : "data-refresh>Try again") + "</button>";
+}
+/** "6:12 PM", or with the day when that wasn't today. */
 function syncTimeText() {
-  return new Date(applicationState.lastSyncedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = new Date(applicationState.lastSyncedAt);
+  const day = dateToDateString(time);
+  return (day === todayAsDateString() ? "" : friendlyDate(day) + " at ") + time.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 /* =========================================================================
    Refunds: waiting for the money, then the finished ones folded away
    ========================================================================= */
+/** A swap brings no money, unless the store charged for it: then it owes that, like for any other return. */
+function isMoneylessSwap(record) { return Boolean(record.isReplacement) && !storeNewsOf(record).some(line => / charged you /.test(line)); }
+/** What finishes a return: the money, or for a swap, nothing more than the store having it. */
+function finishedLabel(record) { return storeWarningOf(record) ? "Sorted with the store" : isMoneylessSwap(record) ? "Swap is done" : "Refund arrived"; }
+/** The ones that bring money, then the swaps, each under its own heading. */
+function waitingHtml(records, cardFor) {
+  const part = (heading, inPart) => (inPart.length ? '<h2 class="app-heading">' + heading + "</h2>" + inPart.map(cardFor).join("") : "");
+  return part("Waiting for the money", records.filter(record => !isMoneylessSwap(record))) + part("Waiting for the store to get it", records.filter(record => isMoneylessSwap(record)));
+}
 function refundCardHtml(record, isNextStep) {
   const isWaitingLong = isRefundLate(record);
-  return '<div class="ui-card refund' + (isWaitingLong ? " refund--late" : "") + '"><button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(listName(record)) + "</b>" +
-    "<small>" + escapeHtml((record.refundAmount ? formatMoney(record.refundAmount) + " back from " : "From ") + (record.storeName || "the store") + (ownerOf(record) && ownerOf(record) !== applicationState.personName ? ", " + ownerOf(record) + "'s" : "")) + "</small>" +
-    "<small>Returned " + escapeHtml(dateAndAge(record.returnedOn)) + (isWaitingLong ? ". Late, check the card" : "") + "</small></span></button>" +
-    '<div class="refund__do"><button type="button" class="app-button' + (isNextStep ? " app-button--next" : "") + '" data-refund-arrived="' + escapeHtml(record.id) + '">Refund arrived</button></div></div>';
+  // One of two alike was paid back, and the store doesn't say which: somebody has to look.
+  const unclear = storeNewsOf(record).find(line => / without saying which\.$/.test(line));
+  const warning = storeWarningOf(record);
+  return '<div class="ui-card refund' + (warning ? " refund--missing" : isWaitingLong ? " refund--late" : "") + '"><button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(listName(record)) + "</b>" +
+    "<small>" + escapeHtml((isMoneylessSwap(record) ? "Swap, no money back, from " : record.refundAmount ? formatMoney(record.refundAmount) + " back from " : "From ") + (record.storeName || "the store") + (ownerOf(record) && !isMe(ownerOf(record)) ? ", " + ownerOf(record) + "'s" : "")) + "</small>" +
+    (warning ? '<small class="app-late">' + (isCharged(record) ? "The store charged you, it says it never got this" : isTurnedDown(record) ? "The store turned this down, no money is coming" : "The store says it never got this") + "</small>" : "<small>" + escapeHtml(returnedText(record)) + (isWaitingLong ? ". Late, check the card" : "") + "</small>") + (unclear ? '<small class="app-warn">' + escapeHtml(unclear) + "</small>" : "") + "</span></button>" +
+    '<div class="refund__do"><button type="button" class="app-button' + (isNextStep ? " app-button--next" : "") + '" data-refund-arrived="' + escapeHtml(record.id) + '"' + aboutItem(finishedLabel(record), record) + ">" + finishedLabel(record) + "</button></div></div>";
 }
 function finishedRowHtml(record) {
   return '<button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(listName(record)) + "</b><small>" +
-    escapeHtml(record.status === STATUS.kept ? "Kept it" : (record.refundAmount ? formatMoney(record.refundAmount) + " refunded" : "Refunded") + (record.refundedOn ? " " + shortDate(record.refundedOn) : "")) + "</small></span></button>";
+    escapeHtml(record.status === STATUS.kept ? "Kept it" : record.isReplacement ? "Swapped" + (record.refundedOn ? " " + shortDate(record.refundedOn) : "") : (record.refundAmount ? formatMoney(record.refundAmount) + " refunded" : "Refunded") + (record.refundedOn ? " " + shortDate(record.refundedOn) : "")) + "</small>" + (refundNewsOf(record) ? '<small class="app-warn">' + escapeHtml(refundNewsOf(record).replace(/^p/, "P")) + "</small>" : "") + "</span></button>";
+}
+/** "$10.00 less than expected", "to the store's account balance": what is odd about a refund that did arrive (see STORE_NEWS in Code.gs). */
+function refundNewsOf(record) {
+  if (record.status !== STATUS.refunded) return "";
+  const news = storeNewsOf(record).join(" ");
+  const less = / paid back \$[\d.]+, (\$[\d.]+) less than the (\$[\d.]+) expected/.exec(news);
+  return [less ? less[1] + " less than the " + less[2] + " expected" : "", /account balance, not to a card/.test(news) ? "paid to the store's account balance, not to a card" : ""].filter(Boolean).join(", ");
+}
+/** Said once, for the person whose return it is, until somebody on this phone says it's fine. */
+function isRefundNewsUnseen(record) {
+  const days = daysFromToday(record.refundedOn);
+  return Boolean(refundNewsOf(record)) && (!ownerOf(record) || isMe(ownerOf(record))) && days !== null && days >= -30 && !applicationState.seenRefundNews.includes(record.id + " " + refundNewsOf(record));
+}
+function sayRefundIsFine(recordId) {
+  const record = recordById(recordId);
+  applicationState.seenRefundNews = [...applicationState.seenRefundNews, record.id + " " + refundNewsOf(record)].slice(-50);
+  writeStorage(STORAGE_KEYS.seenRefundNews, applicationState.seenRefundNews);
+  renderEverythingOpen();
+}
+function refundNewsHtml(records) {
+  return records.filter(isRefundNewsUnseen).map(record => '<div class="ui-card refund refund--late"><button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(listName(record)) + "</b>" +
+    "<small>" + escapeHtml((record.refundAmount ? formatMoney(record.refundAmount) + " refunded, " : "Refunded, ") + refundNewsOf(record)) + "</small></span></button>" +
+    '<div class="refund__do"><button type="button" class="app-button" data-refund-fine="' + escapeHtml(record.id) + '"' + aboutItem("That's fine", record) + ">That's fine</button></div></div>").join("");
+}
+/** Finished returns, newest first, folded away. */
+function finishedFoldHtml(finished, isOpen) {
+  if (!finished.length) return "";
+  const newestFirst = [...finished].sort((first, second) => String(second.refundedOn || "").localeCompare(String(first.refundedOn || "")) || (second.updatedAt || 0) - (first.updatedAt || 0));
+  return '<details class="ui-card app-fold"' + (isOpen ? " open" : "") + "><summary>Finished returns (" + finished.length + ')</summary><div class="row-list">' + newestFirst.map(finishedRowHtml).join("") + "</div></details>";
 }
 function renderRefundsPlace() {
+  if (isListLoading()) { setHtml(elementById("refund-list"), loadingCardHtml()); return; }
   const { waitingForRefund, finished } = groupReturns(applicationState.returnRecords);
   const wasOpen = Boolean(document.querySelector("#refund-list details[open]"));
-  let html = waitingForRefund.length
-    ? '<h2 class="app-heading">Waiting for the money</h2>' + waitingForRefund.map((record, index) => refundCardHtml(record, index === 0 && isRefundLate(record))).join("")
-    : '<div class="ui-card"><p>No refunds to wait for. When you hand a return over, it moves here until the money is back.</p></div>';
-  if (finished.length) html += '<details class="ui-card app-fold"' + (wasOpen ? " open" : "") + "><summary>Finished returns (" + finished.length + ')</summary><div class="row-list">' + finished.map(finishedRowHtml).join("") + "</div></details>";
+  let html = refundNewsHtml(finished) + (waitingForRefund.length
+    ? waitingHtml(waitingForRefund, record => refundCardHtml(record, record === waitingForRefund[0] && isRefundLate(record)))
+    : '<div class="ui-card"><p>No refunds to wait for. When you hand a return over, it moves here until the money is back.</p></div>');
+  html += finishedFoldHtml(finished, wasOpen);
   setHtml(elementById("refund-list"), html);
 }
 
@@ -790,7 +1230,7 @@ function renderSurprises() {
   const surprises = groupReturns(applicationState.returnRecords.filter(record => record.isSurprise)).toReturn;
   elementById("surprises-text").textContent = "Only you see these. They're hidden from " + otherPeopleText() + " here and on the Family calendar.";
   setHtml(elementById("surprises-list"), surprises.length ? '<div class="ui-card row-list">' + surprises.map(record => '<button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(fullName(record)) +
-    '</b><small class="' + returnByClass(record) + '">' + escapeHtml(returnByText(record)) + "</small><small>" + escapeHtml(placeOfRecord(record) + ". " + packingGroupOf(record).title) + "</small></span></button>").join("") + "</div>" : '<div class="ui-card"><p>No surprises to return.</p></div>');
+    '</b><small class="' + returnByClass(record) + '">' + escapeHtml(returnByText(record)) + "</small>" + storeWarningHtml(record) + "<small>" + escapeHtml(placeOfRecord(record) + ". " + packingGroupOf(record).title) + "</small></span></button>").join("") + "</div>" : '<div class="ui-card"><p>No surprises to return.</p></div>');
 }
 
 /** Redraws whatever could be on screen after new data or a picture arrives. */
@@ -803,6 +1243,7 @@ function renderEverythingOpen() {
   if (sheetId === "detail-sheet") renderDetail();
   if (sheetId === "store-sheet" && storeSession.placeName) renderStoreCard();
   if (sheetId === "add-sheet") renderDraftImage();
+  if (sheetId === "person-sheet") renderPersonChips();
 }
 
 /** One tap handler for every list: what a button does is written on it. */
@@ -818,23 +1259,26 @@ document.addEventListener("click", event => {
   else if (data.pickPlace) pickPlace(data.pickPlace);
   else if (data.editStep) openAddSheet(recordById(data.returnId), data.editStep);
   else if ("refresh" in data) refreshNow();
+  else if ("newLink" in data) openConnectSheet("renew");
   else if (data.undoReturned) putBackOnList(data.undoReturned);
   else if (data.refundArrived) markRefundArrived(data.refundArrived);
+  else if (data.refundFine) sayRefundIsFine(data.refundFine);
+  else if ("keepGoing" in data) resumeDraft(newestUnfinishedDraft());
+  else if ("throwAway" in data) { takeUnfinishedDraft(newestUnfinishedDraft()); showToast("Thrown away"); }
 });
-async function putBackOnList(recordId) {
-  try { await updateRecord(recordId, { status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }); showToast("Back on the list"); }
-  catch (error) { saveFailed(); }
+/** A change that is kept on this phone until it is sent, so what it did can be said straight away. */
+function changeAndSay(recordId, changes, message, undoChanges) {
+  showToast(message, undoChanges ? { label: "Undo", run: () => updateRecord(recordId, undoChanges) } : undefined);
+  updateRecord(recordId, changes);
 }
-async function markRefundArrived(recordId) {
-  const record = recordById(recordId);
-  try {
-    await updateRecord(recordId, { status: STATUS.refunded, refundedOn: todayAsDateString() });
-    showToast("Refund noted for " + (record.isSurprise ? "a surprise" : listName(record)), { label: "Undo", run: () => updateRecord(recordId, { status: STATUS.returned, refundedOn: "" }).catch(saveFailed) });
-  } catch (error) { saveFailed(); }
+function putBackOnList(recordId) {
+  if (isAccidentalSecondTap("undo")) return;
+  changeAndSay(recordId, { status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }, "Back on the list");
 }
-function saveFailed() {
-  showToast("Couldn't save. Check your signal and try again.");
-  syncFromSheet();
+function markRefundArrived(recordId) {
+  if (isAccidentalSecondTap("refund")) return;
+  if (recordById(recordId).status !== STATUS.returned) { sayItStays(recordById(recordId)); return; }
+  changeAndSay(recordId, { status: STATUS.refunded, refundedOn: todayAsDateString() }, (isMoneylessSwap(recordById(recordId)) ? "Swap done for " : storeWarningOf(recordById(recordId)) ? "Sorted: " : "Refund noted for ") + nameInSentence(recordById(recordId)), { status: STATUS.returned, refundedOn: "" });
 }
 
 /* =========================================================================
@@ -852,6 +1296,17 @@ const usesBrowserHistory = window.self === window.top;
 
 function openSheetId() { return openScreens.length ? openScreens[openScreens.length - 1].sheetId : null; }
 
+function screenElement() { return elementById(openSheetId() || "place-" + currentPlace); }
+/** A button that is switched off while it works loses the keyboard; it gets it back afterwards. */
+async function whileSwitchedOff(button, work) {
+  const hadFocus = document.activeElement === button;
+  button.disabled = true;
+  try { return await work(); }
+  finally {
+    button.disabled = false;
+    if (hadFocus && [document.body, null].includes(document.activeElement)) button.focus({ preventScroll: true });
+  }
+}
 /** Shows the current place, or the screen on top of it. */
 function showCurrentScreen() {
   const screen = openScreens[openScreens.length - 1];
@@ -870,8 +1325,7 @@ function showCurrentScreen() {
   if (screen && screen.sheetId === "add-sheet") renderAddStep();
   if (!screen || (screen.sheetId !== "detail-sheet" && screen.sheetId !== "store-sheet")) releaseScreenWakeLock();
   if (!screen) window.scrollTo(0, savedPlaceScroll);
-  const heading = (sheet || elementById("place-" + currentPlace)).querySelector("h1");
-  if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+  focusHeading(sheet || elementById("place-" + currentPlace));
 }
 /** Opens a screen on top. isFirstRun: the connect and name screens at the start, with nothing to go back to. */
 function openScreen(sheetId, details) {
@@ -884,6 +1338,12 @@ function openScreen(sheetId, details) {
 function dropScreensTo(depth) {
   const dropped = openScreens.splice(depth);
   if (dropped.some(screen => screen.sheetId === "add-sheet") && openSheetId() !== "add-sheet") offerToKeepDraft();
+  // Going back without choosing: the shared picture isn't gone yet.
+  if (dropped.some(screen => screen.sheetId === "shared-sheet") && sharedPicture) {
+    const blob = sharedPicture;
+    sharedPicture = null;
+    showToast("Picture not used", { label: "Add a return with it", run: () => addPictureTo(null, blob) });
+  }
   if (!openScreens.length) { applicationState.openDetailId = null; storeSession.placeName = null; }
 }
 function markGoingBack() {
@@ -906,7 +1366,8 @@ function goBackSteps(count, afterwards) {
 function goBack() { goBackSteps(1); }
 function closeAllScreens(afterwards) { goBackSteps(openScreens.length, afterwards); }
 window.addEventListener("popstate", event => {
-  if (!usesBrowserHistory) return;
+  // An address like #return=... was opened: followAddress takes care of it.
+  if (!usesBrowserHistory || location.hash) return;
   isGoingBack = false;
   const state = event.state || { place: "return", depth: 0 };
   if (openScreens.some(screen => screen.isFirstRun)) return;
@@ -949,17 +1410,21 @@ function parseConnectText(text) {
   } catch (error) { return null; }
 }
 async function connectWith(connection) {
-  applicationState.connection = connection;
+  let result;
+  showConnectWarning("");
   try {
-    await callSheet("list", {});
+    result = await whileSwitchedOff(elementById("connect-button"), () => callSheet("list", {}, connection));
   } catch (error) {
-    applicationState.connection = readStorage(STORAGE_KEYS.connection, null);
-    const warning = elementById("connect-warning");
-    warning.textContent = "That link didn't work: " + error.message;
-    warning.hidden = false;
+    // The list this phone already has goes on working.
+    if (applicationState.connection && openSheetId() !== "connect-sheet") { showToast("That link didn't work: " + error.message); return false; }
     openConnectSheet();
+    showConnectWarning((error.isRefusal ? "That link didn't work: " : "Couldn't connect. ") + error.message);
     return false;
   }
+  if (isAnotherList(connection)) forgetList();
+  applicationState.connection = connection;
+  renderAlertsToggle();
+  if (Array.isArray(result.people)) rememberHouseholdPeople(result.people);
   writeStorage(STORAGE_KEYS.connection, connection);
   applicationState.isShowingExamples = false;
   history.replaceState(null, "", location.pathname);
@@ -969,44 +1434,129 @@ async function connectWith(connection) {
   shareAlertSettingsWithWorker().catch(() => {});
   return true;
 }
+function showConnectWarning(text) {
+  setHtml(elementById("connect-warning"), text ? "<p>" + escapeHtml(text) + "</p>" : "");
+  elementById("connect-warning").hidden = !text;
+}
+function isAnotherList(connection) { return Boolean(applicationState.connection) && applicationState.connection.scriptUrl !== connection.scriptUrl; }
+/** Everything this phone remembers about the list it was connected to. */
+function forgetList() {
+  [STORAGE_KEYS.cachedReturns, STORAGE_KEYS.waitingChanges, STORAGE_KEYS.unfinishedReturns, STORAGE_KEYS.seenRefundNews, STORAGE_KEYS.householdPeople, STORAGE_KEYS.lastSyncedAt, STORAGE_KEYS.tickedSurprises].forEach(key => writeStorage(key, null));
+  Object.assign(applicationState, { waitingChanges: [], unfinishedDrafts: [], seenRefundNews: [], tickedSurpriseIds: [], selectedPlace: null, returnRecords: [], householdPeople: [], isShowingExamples: false, hasLoadedOnce: false, lastSyncedAt: 0 });
+  applicationState.pictureUrls = {};
+  picturesWithEdge.clear();
+  pictureStore.clear();
+  setSyncProblem(null);
+}
+/** "2 changes on this phone haven't been sent yet and would be lost." */
+function unsentChangesText() {
+  const count = unsentCount();
+  return count ? " " + plural(count, "change") + " made on this phone " + (count === 1 ? "hasn't" : "haven't") + " been sent yet and would be lost." : "";
+}
+/** The connect link was opened. A new key for the same list just replaces the old one; a different list is asked about first. */
+function takeConnectLink(connection) {
+  const known = applicationState.connection;
+  if (known && location.hash) history.replaceState(history.state, "", location.pathname);
+  if (known && known.scriptUrl === connection.scriptUrl && known.householdKey === connection.householdKey) { showToast("This phone is already connected"); return; }
+  if (isAnotherList(connection)) openConnectSheet("switch"); else connectWith(connection);
+}
 elementById("connect-button").addEventListener("click", () => {
   const connection = parseConnectText(elementById("connect-link-input").value.trim());
-  if (!connection) {
-    elementById("connect-warning").textContent = "That doesn't look like a connect link. It starts with https://mrdavefitz.github.io/family-returns/#connect=";
-    elementById("connect-warning").hidden = false;
-    return;
-  }
+  if (!connection) { showConnectWarning("That doesn't look like a connect link. It starts with https://mrdavefitz.github.io/family-returns/#connect="); return; }
+  // The same question as when the link is opened, before the list on this phone makes way for another one.
+  if (isAnotherList(connection) && !elementById("connect-link-field").hidden) { showConnectMode("switch"); focusHeading(elementById("connect-sheet")); return; }
   connectWith(connection);
 });
-elementById("connect-examples-button").addEventListener("click", startExamples);
+elementById("connect-examples-button").addEventListener("click", () => { if (applicationState.connection) goBack(); else startExamples(); });
 
-/** The connect screen fills the whole screen: nothing works until it's done. */
-function openConnectSheet() {
-  if (openSheetId() === "connect-sheet") return;
+/** The connect screen fills the whole screen. mode: "first", "renew" (the old link stopped working) or "switch" (a link to another list). */
+function openConnectSheet(mode = "first") {
+  if (openSheetId() === "connect-sheet") { if (mode === "switch") showConnectMode(mode); return; }
+  showConnectMode(mode);
+  putDraftAside();
   closeAllScreens(() => openScreen("connect-sheet", { isFirstRun: true }));
+}
+function showConnectMode(mode) {
+  const isSwitch = mode === "switch";
+  elementById("connect-title").textContent = isSwitch ? "Switch to another list?" : mode === "renew" ? "Paste the new link" : "Connect this phone";
+  elementById("connect-intro").textContent = isSwitch ? "This phone already has a list, and the link you opened is for a different one." + unsentChangesText()
+    : (mode === "renew" ? "" : "Open the connect link on this phone. ") + "Dave has it on the Setup tab of the Family Returns Google Sheet, or he can text it to you." + (mode === "renew" ? "" : " You only do this once.");
+  elementById("connect-link-field").hidden = isSwitch;
+  elementById("connect-button").textContent = isSwitch ? "Switch to the new list" : "Connect";
+  elementById("connect-examples-button").textContent = applicationState.connection ? "Keep the list I have" : "Just looking? Try it with examples";
+  showConnectWarning("");
 }
 function openPersonSheet(isFirstRun) {
   elementById("person-back").hidden = Boolean(isFirstRun);
   elementById("person-name-input").value = applicationState.personName;
-  // Offer names already on the list, so the second phone is one tap.
-  const knownNames = [...new Set(applicationState.returnRecords.flatMap(record => [record.addedBy, record.assignedTo, record.returnedBy]).filter(Boolean))];
-  elementById("person-name-chips").innerHTML = knownNames.map(name => '<button type="button" data-person-name="' + escapeHtml(name) + '">' + escapeHtml(name) + "</button>").join("");
+  hidePersonQuestion();
+  renderPersonChips();
   openScreen("person-sheet", { isFirstRun: Boolean(isFirstRun) });
 }
+/** Offers the names already on the list, so the second phone is one tap and nobody ends up on it twice. */
+function renderPersonChips() {
+  const typedName = elementById("person-name-input").value.trim();
+  setHtml(elementById("person-name-chips"), knownPeople().map(name => '<button type="button" data-person-name="' + escapeHtml(name) + '" aria-pressed="' + (name === typedName) + '">' + escapeHtml(name) + "</button>").join(""));
+}
+elementById("person-name-input").addEventListener("input", () => { hidePersonQuestion(); renderPersonChips(); });
 elementById("person-name-chips").addEventListener("click", event => {
   const chip = event.target.closest("[data-person-name]");
-  if (chip) elementById("person-name-input").value = chip.dataset.personName;
+  if (!chip) return;
+  elementById("person-name-input").value = chip.dataset.personName;
+  hidePersonQuestion();
+  renderPersonChips();
 });
 elementById("person-save-button").addEventListener("click", () => {
-  const name = elementById("person-name-input").value.trim();
-  if (!name) { elementById("person-name-input").focus(); showToast("Type your first name"); return; }
+  const typedName = elementById("person-name-input").value.trim();
+  if (!typedName) { elementById("person-name-input").focus(); showToast("Type your first name"); return; }
+  const name = nameAsOnTheList(typedName);
+  const before = applicationState.personName;
+  const mine = applicationState.returnRecords.filter(record => isMe(ownerOf(record)));
+  // A name nobody has yet is either the same person under another name, or somebody new.
+  if (before && mine.length && !knownPeople().some(known => isSamePerson(known, name))) { askAboutNewName(before, name, mine); return; }
+  useName(name);
+});
+/** Returns stay under the old name unless they are moved, and surprises only show for the name they are under. */
+function askAboutNewName(before, name, mine) {
+  const surprises = mine.filter(record => record.isSurprise).length;
+  elementById("person-question").hidden = false;
+  elementById("person-save-button").hidden = true;
+  elementById("person-question-text").textContent = plural(mine.length, "return") + (mine.length === 1 ? " is" : " are") + " under the name " + before + (surprises ? ", and " + (surprises === 1 ? "one is a surprise" : surprises + " are surprises") + " that only " + before + " can see" : "") + ". Are you the same person?";
+  elementById("person-move-button").textContent = "Yes, move them to " + name;
+  elementById("person-leave-button").textContent = "No, " + name + " is somebody else";
+  elementById("person-move-button").onclick = () => {
+    // Sent under the old name, which is the only one that may change its surprises.
+    mine.forEach(record => updateRecord(record.id, { ownedBy: name, ...(isMe(record.assignedTo) ? { assignedTo: name } : {}) }));
+    applicationState.returnRecords.filter(record => !mine.includes(record) && isMe(record.assignedTo)).forEach(record => updateRecord(record.id, { assignedTo: name }));
+    useName(name);
+    showToast("Moved to " + name + ". Returns from your email still arrive under " + before + " until the name in the script is changed too.");
+  };
+  elementById("person-leave-button").onclick = () => useName(name);
+  elementById("person-move-button").focus({ preventScroll: true });
+  elementById("person-question").scrollIntoView({ block: "center" });
+}
+function hidePersonQuestion() {
+  elementById("person-question").hidden = true;
+  elementById("person-save-button").hidden = false;
+}
+function useName(name) {
+  // A half-filled surprise belongs to whoever was filling it in.
+  applicationState.unfinishedDrafts = applicationState.unfinishedDrafts.filter(draft => !draft.isSurprise || isSamePerson(draft.ownedBy, name));
+  keepDrafts();
   applicationState.personName = name;
   writeStorage(STORAGE_KEYS.personName, name);
+  // Another person uses this phone now: the last one's surprises go straight away, not at the next sync.
+  if (!applicationState.isShowingExamples) {
+    applicationState.returnRecords = applicationState.returnRecords.filter(record => !record.isSurprise || isSamePerson(ownerOf(record), name));
+    writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
+  }
   updateAlertsAfterNameChange().catch(() => { /* tried again next time the app starts */ });
+  renderAlertsToggle();
   goBack();
   renderEverythingOpen();
   syncFromSheet();
-});
+  routeFromHash();
+}
 
 /* =========================================================================
    Add and edit
@@ -1015,7 +1565,7 @@ elementById("person-save-button").addEventListener("click", () => {
    "add" (one of the four), "all" (every answer), "one" (a single answer, back to all), "only" (a single answer, then save).
    ========================================================================= */
 const ADD_STEPS = ["picture", "what", "where", "when"];
-const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", packing: "Does it need a box?", when: "Return it by when?", trip: "Taking it back", order: "Order, refund and notes" };
+const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", packing: "Does it need a box?", when: "Return it by when?", trip: "Taking it back", back: "What do you get back?", handed: "When was it handed over?", order: "Order number and notes" };
 
 function chipRowHtml(choices, selectedValues, groupName) {
   return choices.map(choice => '<button type="button" data-chip-group="' + groupName + '" data-value="' + escapeHtml(choice.value) + '" aria-pressed="' + (selectedValues.includes(choice.value) ? "true" : "false") + '">' + escapeHtml(choice.label) + "</button>").join("");
@@ -1028,6 +1578,8 @@ function draftFingerprint(draft) {
 /** Opens a new return, or an existing one. onlyStep goes straight to one screen that saves, such as "Add the code". */
 function openAddSheet(existingRecord, onlyStep) {
   const isEditing = Boolean(existingRecord);
+  const unsavedEdit = isEditing && !onlyStep && applicationState.unfinishedDrafts.find(draft => draft.id === existingRecord.id);
+  if (unsavedEdit) { resumeDraft(unsavedEdit); showToast("With what you changed before and hadn't saved yet"); return; }
   applicationState.draft = isEditing ? { ...existingRecord, bringItems: [...(existingRecord.bringItems || [])] } : {
     id: newRecordId(), itemName: "", storeName: "", dropOffPlace: "", deadlineDate: addDaysToToday(30), deadlineIsEstimate: true,
     bringItems: ["The item"], assignedTo: "", orderNumber: "", refundAmount: "", notes: "", status: STATUS.toReturn,
@@ -1038,6 +1590,7 @@ function openAddSheet(existingRecord, onlyStep) {
   draft.isEditing = isEditing;
   draft.duplicateAcknowledged = false;
   draft.pendingImage = null;
+  draft.original = existingRecord || null;                      // only what differs from this is saved
   if (!draft.ownedBy) draft.ownedBy = applicationState.personName;
   draft.fingerprintAtStart = draftFingerprint(draft);
   fillTypedFields();
@@ -1051,24 +1604,81 @@ function fillTypedFields() {
   elementById("refund-amount-input").value = draft.refundAmount ?? "";
   elementById("notes-input").value = draft.notes || "";
   elementById("deadline-date-input").value = draft.deadlineDate || "";
+  elementById("returned-on-input").value = draft.returnedOn || "";
+  elementById("refunded-on-input").value = draft.refundedOn || "";
+  ["returned-on-input", "refunded-on-input"].forEach(id => { elementById(id).max = todayAsDateString(); });
+  elementById("refunded-on-field").hidden = draft.status !== STATUS.refunded;
+  elementById("refunded-on-label").textContent = draft.isReplacement ? "Swapped on" : "Refund arrived on";
 }
-/** Leaving a half-filled return doesn't throw it away without a word. */
+/* A half-filled return. Everything filled in is kept on this phone while it is open, so closing the app, a shared
+   screenshot or an alert in between loses nothing: the first screen then offers to go on with it. */
+function isDraftFilledIn(draft) { return Boolean(draft) && !draft.isSaved && draftFingerprint(draft) !== draft.fingerprintAtStart; }
+/** Writes down the ones put aside and the one that is open. */
+function keepDrafts() {
+  const { draft, unfinishedDrafts, isShowingExamples } = applicationState;
+  if (isShowingExamples) return;
+  const kept = isDraftFilledIn(draft) && !draft.isSaving ? [...unfinishedDrafts, storableDraft(draft)] : unfinishedDrafts;
+  writeStorage(STORAGE_KEYS.unfinishedReturns, kept.length ? kept : null);
+}
+/** The draft as text: without the pictures themselves, but with where this phone keeps them. */
+function storableDraft(draft) {
+  const { pendingImage, localImageUrl, localCropUrl, isSaving, ...kept } = draft;
+  if (pendingImage && pendingImage.originalFileId) Object.assign(kept, { codeImageFileId: pendingImage.originalFileId, codeCropFileId: pendingImage.cropFileId || "" });
+  return kept;
+}
+/** Something else opens on top of a half-filled return: put it aside, for the notice on the first screen. */
+function putDraftAside() {
+  if (applicationState.isShowingExamples || !isDraftFilledIn(applicationState.draft)) return;
+  applicationState.unfinishedDrafts = [...applicationState.unfinishedDrafts, storableDraft(applicationState.draft)];
+  applicationState.draft = null;
+  keepDrafts();
+  renderUnfinishedNotice();
+}
+/** Takes one off the pile, to go on with it or to throw it away. */
+function takeUnfinishedDraft(draft) {
+  applicationState.unfinishedDrafts = applicationState.unfinishedDrafts.filter(other => other !== draft);
+  keepDrafts();
+  renderUnfinishedNotice();
+}
+function newestUnfinishedDraft() { return applicationState.unfinishedDrafts[applicationState.unfinishedDrafts.length - 1]; }
+function resumeDraft(draft) {
+  takeUnfinishedDraft(draft);
+  applicationState.draft = draft;
+  fillTypedFields();
+  openScreen("add-sheet", { step: "all", kind: "all" });
+}
+function renderUnfinishedNotice() {
+  const draft = newestUnfinishedDraft();
+  const name = draft && (isDraftSurprise(draft) ? "a surprise" : draft.itemName ? '"' + draft.itemName + '"' : "a return");
+  setHtml(elementById("unfinished-notice"), draft && !applicationState.isShowingExamples ? '<div class="app-notice app-notice--plain"><p>' + escapeHtml(draft.isEditing ? "What you changed on " + name + " isn't saved yet." : name.replace(/^a/, "A") + " isn't added yet.") + "</p>" +
+    '<span class="button-row"><button type="button" class="app-button" data-keep-going>Keep going</button><button type="button" class="app-button" data-throw-away>Throw it away</button></span></div>' : "");
+}
+/** Pictures of returns that were never saved don't stay behind on the phone. */
+async function forgetUnusedPictures() {
+  const inUse = JSON.stringify([applicationState.waitingChanges, applicationState.returnRecords, applicationState.unfinishedDrafts]);
+  // Not one that is being added right now: its name says when it was made (see newRecordId).
+  const isOld = localId => parseInt(localId.split("-")[1], 36) < appOpenedAt;
+  // The others are copies of pictures in Drive, for returns that are on the list.
+  const hasList = applicationState.returnRecords.length > 0 && !applicationState.isShowingExamples;
+  for (const fileId of await pictureStore.ids()) if ((isKeptPicture(fileId) ? isOld(fileId) : hasList) && !inUse.includes(fileId)) await pictureStore.write(fileId, null);
+}
+/** Going back out of a half-filled return doesn't throw it away without a word. */
 function offerToKeepDraft() {
   const draft = applicationState.draft;
   applicationState.draft = null;
-  if (!draft || draft.isSaved || draftFingerprint(draft) === draft.fingerprintAtStart) return;
-  showToast(draft.isEditing ? "Changes not saved" : "Return not added", { label: "Keep going", run: () => {
-    applicationState.draft = draft;
-    fillTypedFields();
-    openScreen("add-sheet", { step: "all", kind: "all" });
-  } });
+  keepDrafts();
+  if (!isDraftFilledIn(draft)) return;
+  showToast(draft.isEditing ? "Changes not saved" : "Return not added", { label: "Keep going", run: () => resumeDraft(draft) });
 }
 
 function currentAddScreen() { const screen = openScreens[openScreens.length - 1]; return screen && screen.sheetId === "add-sheet" ? screen : null; }
 function showAddWarning(text) {
   const warning = elementById("add-form-warning");
-  warning.textContent = text || "";
+  setHtml(warning, text ? "<p>" + escapeHtml(text) + "</p>" : "");
   warning.hidden = !text;
+  // The box that is still empty is marked too.
+  const isNameMissing = Boolean(text) && !applicationState.draft.itemName;
+  elementById("item-name-input").setAttribute("aria-invalid", String(isNameMissing));
 }
 
 /** Shows the one screen that's open: its question, its answers and its button. */
@@ -1092,6 +1702,7 @@ function renderAddButton() {
   const screen = currentAddScreen();
   const draft = applicationState.draft;
   if (!screen || !draft || draft.isSaving) return;
+  keepDrafts();
   const button = elementById("save-return-button");
   const isPictureMissing = screen.step === "picture" && !draftHasPicture(draft);
   const isAnswerMissing = isPictureMissing || (screen.step === "where" && !draft.dropOffPlace);
@@ -1114,11 +1725,13 @@ function renderAnswers() {
     ["Goes back to", draft.dropOffPlace ? placeOfRecord(draft) : "Not filled in", "where"],
     ["Packing", packingGroupOf(draft).title, "packing"],
     ["Return by", draft.deadlineDate ? friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? " (a guess)" : "") : "Not filled in", "when"],
-    ["Whose", [draft.ownedBy ? (draft.ownedBy === applicationState.personName ? "Yours" : draft.ownedBy + "'s") : "Not filled in", draft.isSurprise ? "a surprise" : ""].filter(Boolean).join(", "), "when"],
+    ...(draft.status === STATUS.returned || draft.status === STATUS.refunded ? [["Handed over", draft.returnedOn ? friendlyDate(draft.returnedOn) : "Not filled in", "handed"]] : []),
+    ...(draft.status === STATUS.refunded ? [[draft.isReplacement ? "Swapped" : "Refund arrived", draft.refundedOn ? friendlyDate(draft.refundedOn) : "Not filled in", "handed"]] : []),
+    ["Whose", [draft.ownedBy ? (isMe(draft.ownedBy) ? "Yours" : draft.ownedBy + "'s") : "Not filled in", isDraftSurprise(draft) ? "a surprise" : ""].filter(Boolean).join(", "), "when"],
     ["Take with you", (draft.bringItems || []).join(", ") || "Nothing picked", "trip"],
     ["Who's taking it", draft.assignedTo ? displayPerson(draft.assignedTo) : "Either of you", "trip"],
     ["Order number", draft.orderNumber || "Not filled in", "order"],
-    ["Refund expected", formatMoney(draft.refundAmount) || "Not filled in", "order"],
+    ["You get back", draft.isReplacement ? "A new one, no money" : formatMoney(draft.refundAmount) || "Money, amount not filled in", "back"],
     ["Notes", draft.notes || "None", "order"]
   ];
   elementById("add-answers").innerHTML = rows.map(([label, value, step]) => '<button type="button" class="app-row" data-answer-step="' + step + '"><span><small>' + escapeHtml(label) + "</small><b>" + escapeHtml(value) + "</b></span></button>").join("");
@@ -1155,29 +1768,34 @@ function renderDraftChips() {
   setHtml(elementById("deadline-chips"), chipRowHtml(DEADLINE_CHOICES.map(choice => ({ label: choice.label, value: String(choice.days) })), selectedDeadlineChip, "deadline"));
   elementById("deadline-hint").textContent = draft.deadlineDate
     ? "Return by " + friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? ". That's a guess, so change it if the store gives a date." : ".")
-    : "Pick a date so you both get reminded.";
+    : draft.status === STATUS.toReturn ? "Pick a date so you both get reminded." : "No last day set. It's handed over, so it doesn't need one.";
 
   setHtml(elementById("packing-chips"), chipRowHtml(PACKING_GROUPS.map(group => ({ label: group.choice, value: group.value })), [packingGroupOf(draft).value], "packing"));
   elementById("packing-hint").textContent = draft.packingNeeded ? packingGroupOf(draft).hint : "The store's email or app says which. You can set it later.";
+
+  setHtml(elementById("back-chips"), chipRowHtml([{ label: "The money", value: "money" }, { label: "A new one", value: "swap" }], [draft.isReplacement ? "swap" : "money"], "back"));
+  elementById("refund-amount-field").hidden = Boolean(draft.isReplacement);
 
   setHtml(elementById("bring-chips"), chipRowHtml(BRING_CHOICES.map(name => ({ label: name, value: name })), draft.bringItems || [], "bring"));
 
   const people = knownPeople();
   elementById("owner-field").hidden = people.length < 2;
-  setHtml(elementById("owner-chips"), chipRowHtml(people.map(name => ({ label: name === applicationState.personName ? "Mine" : name + "'s", value: name })), [draft.ownedBy], "owner"));
+  setHtml(elementById("owner-chips"), chipRowHtml(people.map(name => ({ label: isMe(name) ? "Mine" : name + "'s", value: name })), people.filter(name => isSamePerson(name, draft.ownedBy)), "owner"));
   // Only your own return can be a surprise: hiding someone else's return would hide it from them.
-  const canBeSurprise = draft.ownedBy === applicationState.personName;
-  if (!canBeSurprise) draft.isSurprise = false;
+  const canBeSurprise = isMe(draft.ownedBy);
   const surpriseButton = elementById("surprise-toggle");
   surpriseButton.hidden = !canBeSurprise;
   surpriseButton.setAttribute("aria-pressed", String(Boolean(draft.isSurprise)));
   elementById("surprise-toggle-hint").textContent = draft.isSurprise
-    ? "Only you will see it, here and on the calendar."
+    ? "Only you will see it. It isn't put on the Family calendar."
     : "Returning a gift? This hides it from " + otherPeopleText() + ".";
-  const assigneeChoices = [{ label: "Either of us", value: "" }, ...people.map(name => ({ label: name === applicationState.personName ? "Me" : name, value: name }))];
-  setHtml(elementById("assignee-chips"), chipRowHtml(assigneeChoices, [draft.assignedTo || ""], "assignee"));
+  const assigneeChoices = [{ label: "Either of us", value: "" }, ...people.map(name => ({ label: isMe(name) ? "Me" : name, value: name }))];
+  setHtml(elementById("assignee-chips"), chipRowHtml(assigneeChoices, draft.assignedTo ? people.filter(name => isSamePerson(name, draft.assignedTo)) : [""], "assignee"));
   renderAddButton();
 }
+
+/** Tapping the other name and back again doesn't lose the answer; it only counts while the return is your own. */
+function isDraftSurprise(draft) { return Boolean(draft.isSurprise) && isMe(draft.ownedBy); }
 
 elementById("add-form").addEventListener("click", event => {
   const chip = event.target.closest("[data-chip-group]");
@@ -1195,6 +1813,8 @@ elementById("add-form").addEventListener("click", event => {
     draft.dropOffPlace = value === "__other" ? elementById("drop-off-other-input").value.trim() : value;
   } else if (group === "packing") {
     draft.packingNeeded = value;
+  } else if (group === "back") {
+    draft.isReplacement = value === "swap";
   } else if (group === "deadline") {
     draft.deadlineDate = addDaysToToday(Number(value));
     draft.deadlineIsEstimate = false;
@@ -1237,6 +1857,15 @@ elementById("deadline-date-input").addEventListener("change", event => {
   renderDraftChips();
 });
 
+[["returned-on-input", "returnedOn"], ["refunded-on-input", "refundedOn"]].forEach(([inputId, field]) => {
+  elementById(inputId).addEventListener("change", event => {
+    // A day that is still to come can be typed, but nothing was handed over then.
+    applicationState.draft[field] = event.target.value > todayAsDateString() ? todayAsDateString() : event.target.value;
+    event.target.value = applicationState.draft[field];
+    renderAddButton();
+  });
+});
+
 /* Picking a picture and reading the code from it */
 elementById("pick-image-button").addEventListener("click", () => elementById("code-image-input").click());
 elementById("code-image-input").addEventListener("change", event => {
@@ -1246,6 +1875,8 @@ elementById("code-image-input").addEventListener("change", event => {
 
 async function takePictureIntoDraft(blob) {
   const draft = applicationState.draft;
+  const { pendingImage, localImageUrl, localCropUrl, codeFormat, codeText } = draft;
+  const hadFocus = document.activeElement === elementById("pick-image-button");
   draft.pendingImage = { status: "reading" };
   renderDraftImage();
   try {
@@ -1264,10 +1895,27 @@ async function takePictureIntoDraft(blob) {
     // A number shaped like an Amazon order number fills that field for you.
     const orderMatch = (draft.codeText || "").match(/\d{3}-\d{7}-\d{7}/);
     if (orderMatch && !draft.orderNumber) { draft.orderNumber = orderMatch[0]; elementById("order-number-input").value = orderMatch[0]; }
+    await keepDraftPictures(draft);
   } catch (error) {
-    draft.pendingImage = { status: "failed" };
+    // The one that was there before stays, and that is said.
+    Object.assign(draft, { pendingImage, localImageUrl, localCropUrl, codeFormat, codeText });
+    if (draftHasPicture(draft)) showToast("That picture didn't open, so the one you had stays"); else draft.pendingImage = { status: "failed" };
   }
   renderDraftImage();
+  if (hadFocus && document.activeElement === document.body) elementById(elementById("save-return-button").disabled ? "pick-image-button" : "save-return-button").focus({ preventScroll: true });
+}
+/** Kept on the phone straight away, so a half-filled return keeps its picture too. Without room for it, it is kept when the return is saved. */
+async function keepDraftPictures(draft) {
+  if (applicationState.isShowingExamples) return;
+  const pending = draft.pendingImage;
+  for (const [blob, field] of [[pending.originalBlob, "originalFileId"], [pending.cropBlob, "cropFileId"]]) {
+    const localId = "local:" + newRecordId();
+    if (!blob) continue;
+    const dataUrl = await blobToDataUrl(blob);
+    if (!(await pictureStore.write(localId, dataUrl))) { delete pending.originalFileId; return; }
+    applicationState.pictureUrls[localId] = dataUrl;
+    pending[field] = localId;
+  }
 }
 function draftHasPicture(draft) { return Boolean(draft.localImageUrl || draft.codeText || draft.codeImageFileId || draft.codeCropFileId); }
 
@@ -1314,7 +1962,7 @@ function renderDraftImage() {
 /** What's missing on this screen, or an empty string when it's fine to go on. */
 function missingAnswer(step, draft) {
   if ((step === "what" || step === "all" || step === "when") && !draft.itemName) return "Give the item a short name, like \"Blue rain jacket\".";
-  if ((step === "when" || step === "all") && !draft.deadlineDate) return "Pick a return-by date so nobody misses it.";
+  if ((step === "when" || step === "all") && draft.status === STATUS.toReturn && !draft.deadlineDate) return "Pick a return-by date so nobody misses it.";
   return "";
 }
 elementById("add-form").addEventListener("submit", event => {
@@ -1328,6 +1976,8 @@ elementById("add-form").addEventListener("submit", event => {
     if (screen.step === "what") elementById("item-name-input").focus();
     return;
   }
+  // A quick second tap on Next must not skip a question.
+  if (screen.kind === "add" && isAccidentalSecondTap("add-step", 350)) return;
   if (screen.kind === "one") { goBack(); return; }
   const stepNumber = ADD_STEPS.indexOf(screen.step);
   if (screen.kind === "add" && stepNumber < ADD_STEPS.length - 1) { openScreen("add-sheet", { step: ADD_STEPS[stepNumber + 1], kind: "add" }); return; }
@@ -1339,26 +1989,36 @@ async function saveDraft() {
   const possibleDuplicate = draft.status === STATUS.toReturn && applicationState.returnRecords.find(record => record.id !== draft.id && record.status === STATUS.toReturn &&
     ((draft.codeText && record.codeText === draft.codeText) || (draft.orderNumber && record.orderNumber === draft.orderNumber && String(record.itemName).toLowerCase() === draft.itemName.toLowerCase())));
   if (possibleDuplicate && !draft.duplicateAcknowledged) {
-    showAddWarning("This looks like \"" + possibleDuplicate.itemName + "\", which is already on the list. Save again if it's a different return.");
+    showAddWarning("This looks like \"" + fullName(possibleDuplicate) + "\", which is already on the list. Save again if it's a different return.");
     draft.duplicateAcknowledged = true;
     return;
   }
+
+  const goneText = "it was taken off the list on the other phone";
+  if (draft.isEditing && !recordById(draft.id)) { showAddWarning("Couldn't save: " + goneText + "."); return; }
 
   const saveButton = elementById("save-return-button");
   const hasNewPicture = Boolean(draft.pendingImage && draft.pendingImage.status === "ready");
   draft.isSaving = true;
   saveButton.disabled = true;
-  saveButton.textContent = hasNewPicture ? "Uploading the picture" : "Saving";
+  saveButton.textContent = "Saving";
   try {
     if (hasNewPicture && !applicationState.isShowingExamples) {
-      draft.codeImageFileId = await uploadPicture(draft.pendingImage.originalBlob, draft.itemName + " screenshot.jpg");
-      draft.codeCropFileId = draft.pendingImage.cropBlob ? await uploadPicture(draft.pendingImage.cropBlob, draft.itemName + " code.png") : "";
+      const pending = draft.pendingImage;
+      if (!pending.originalFileId) pending.originalFileId = await keepPicture(pending.originalBlob, draft.itemName + " screenshot.jpg");
+      if (pending.cropBlob && !pending.cropFileId) pending.cropFileId = await keepPicture(pending.cropBlob, draft.itemName + " code.png");
+      draft.codeImageFileId = pending.originalFileId;
+      draft.codeCropFileId = pending.cropFileId || "";
     }
-    await saveRecord(cleanRecordForSaving(draft));
+    // From here on the change itself is what's kept on this phone.
+    keepDrafts();
+    // On weak signal the screen doesn't wait: the change is on this phone and goes out by itself.
+    const isSent = await Promise.race([draft.isEditing ? updateRecord(draft.id, changesInDraft(draft), draft.original) : addRecord(cleanRecordForSaving(draft)), new Promise(resolve => setTimeout(resolve, 1500, false))]);
     draft.isSaved = true;
+    if (draft.isEditing && !recordById(draft.id)) { closeAllScreens(() => showToast("Not saved: " + goneText)); return; }
     const wasEditing = draft.isEditing;
     const addScreens = openScreens.filter(screen => screen.sheetId === "add-sheet").length;
-    const sayDone = () => showToast(wasEditing ? "Saved." + (applicationState.isShowingExamples ? " Examples aren't saved." : "") : "Added." + savedWhereText());
+    const sayDone = () => showToast((wasEditing ? "Saved." : "Added.") + (wasEditing && isSent && !applicationState.isShowingExamples ? "" : savedWhereText(isSent, isDraftSurprise(draft))));
     // An edit goes back to where it was opened from. A new return shows on the list.
     if (wasEditing) goBackSteps(addScreens, () => { renderEverythingOpen(); sayDone(); });
     else { applicationState.selectedPlace = placeOfRecord(draft); closeAllScreens(() => { goToPlace("return"); renderReturnPlace(); sayDone(); }); }
@@ -1371,15 +2031,20 @@ async function saveDraft() {
   }
 }
 
-/** Keeps only the columns that exist on the Sheet. Must match RETURN_FIELDS in apps-script/Code.gs. */
+/** Keeps only the columns that exist on the Sheet: RETURN_FIELDS in apps-script/Code.gs, without the two the script writes itself. */
 const RETURN_FIELDS = [
   "id", "status", "itemName", "storeName", "dropOffPlace", "deadlineDate", "deadlineIsEstimate",
   "orderNumber", "refundAmount", "bringItems", "assignedTo", "notes",
   "codeFormat", "codeText", "codeImageFileId", "codeCropFileId", "receiptImageFileId",
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
-  "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded"
+  "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement"
 ];
+/** Only what was changed on this phone, so an edit never undoes what the other person did to the same return. */
+function changesInDraft(draft) {
+  const record = cleanRecordForSaving(draft);
+  return Object.fromEntries(Object.entries(record).filter(([field, value]) => JSON.stringify(value ?? "") !== JSON.stringify(draft.original[field] ?? "")));
+}
 function cleanRecordForSaving(draft) {
   const record = {};
   RETURN_FIELDS.forEach(field => { if (draft[field] !== undefined) record[field] = draft[field]; });
@@ -1387,6 +2052,7 @@ function cleanRecordForSaving(draft) {
   if (!record.createdAt) record.createdAt = Date.now();
   if (!record.addedBy) record.addedBy = applicationState.personName;
   if (!record.ownedBy) record.ownedBy = applicationState.personName;
+  if (record.isSurprise && !isDraftSurprise(record)) record.isSurprise = false;
   record.updatedAt = Date.now();
   record.updatedBy = applicationState.personName;
   return record;
@@ -1416,7 +2082,7 @@ function googleCalendarLink(record) {
   const compact = date => dateToDateString(date).replaceAll("-", "");
   const parameters = new URLSearchParams({
     action: "TEMPLATE",
-    text: "Return " + record.itemName + (record.storeName ? " (" + record.storeName + ")" : ""),
+    text: "Return " + fullName(record) + (record.storeName ? " (" + record.storeName + ")" : ""),
     dates: compact(reminderDate) + "/" + compact(dayAfter),
     details: "Return by " + friendlyDate(record.deadlineDate) + (record.dropOffPlace ? " at " + record.dropOffPlace : "") + ". Open the Returns app for the code.",
     location: record.dropOffPlace || ""
@@ -1424,17 +2090,43 @@ function googleCalendarLink(record) {
   return "https://calendar.google.com/calendar/render?" + parameters.toString();
 }
 
+/** The store says it never got this back, will charge for it, already has, or won't pay. Until the return is finished. */
+function storeWarningOf(record) {
+  if (record.status === STATUS.refunded || record.status === STATUS.kept || wasHandedOverSince(record)) return "";
+  return storeNewsOf(record).find(line => / says it hasn't got this back | charged you | turned this return down/.test(line)) || "";
+}
+/** Handed over after the store wrote that it hadn't got it: now it's waiting for the store like any other. A new warning is dated later. */
+function wasHandedOverSince(record) {
+  const { status, storeNews } = changeTimesOf(record);
+  return record.status === STATUS.returned && Boolean(record.returnedOn && status && storeNews && storeNews.at) && !/^Gmail/.test(status.by) &&
+    status.at > storeNews.at && record.returnedOn >= dateToDateString(new Date(storeNews.at));
+}
+/** The store paid before it got anything (see STORE_NEWS in Code.gs), so there is nothing to wait for after the counter. */
+function isPaidAlready(record) { return storeNewsOf(record).some(line => / already paid back /.test(line)); }
+function handedOverToday(record) {
+  const today = todayAsDateString();
+  return { status: STATUS.returned, returnedOn: today, returnedBy: applicationState.personName, ...(isPaidAlready(record) ? { status: STATUS.refunded, refundedOn: today } : {}) };
+}
+/** What the store said by email, newest first (see NEWS_KINDS in Code.gs). */
+function storeNewsOf(record) { return String(record.storeNews || "").split("\n").filter(Boolean); }
+function isCharged(record) { return / charged you /.test(storeWarningOf(record)); }
+function isTurnedDown(record) { return / turned this return down/.test(storeWarningOf(record)); }
+
 function renderDetail() {
   const record = recordById(applicationState.openDetailId);
-  if (!record) { closeAllScreens(); return; }
+  if (!record) { closeAllScreens(() => showToast("That return was taken off the list on the other phone")); return; }
   const isToReturn = record.status === STATUS.toReturn;
   elementById("detail-item").textContent = fullName(record);
   const statusLine = elementById("detail-status");
   statusLine.className = "lead " + (isToReturn ? returnByClass(record) : isRefundLate(record) ? "app-warn" : "");
   if (isToReturn) statusLine.textContent = returnByText(record) + (record.deadlineIsEstimate ? " (a guess)" : "");
-  else if (record.status === STATUS.returned) statusLine.textContent = "Returned " + dateAndAge(record.returnedOn) + (record.returnedBy ? ", by " + displayPerson(record.returnedBy).replace(/^You$/, "you") : "") + ". " + (isRefundLate(record) ? "The refund is late, check the card." : "Waiting for the refund.");
-  else if (record.status === STATUS.refunded) statusLine.textContent = "Refunded" + (record.refundedOn ? " " + friendlyDate(record.refundedOn) : "");
+  else if (record.status === STATUS.returned) statusLine.textContent = (record.returnedOn ? returnedText(record) + (record.returnedBy ? ", by " : "") : record.returnedBy ? "Handed over by " : returnedText(record)) + displayPerson(record.returnedBy).replace(/^You$/, "you") + (record.returnedOn || !record.returnedBy ? "" : ", no date filled in") + ". " + (storeWarningOf(record) ? "" : isMoneylessSwap(record) ? "It's a swap, so no money comes back." : isRefundLate(record) ? "The refund is late, check the card." : "Waiting for the refund.");
+  else if (record.status === STATUS.refunded) statusLine.textContent = (record.isReplacement ? "Swapped" : "Refunded") + (record.refundedOn ? " " + friendlyDate(record.refundedOn) : "");
   else statusLine.textContent = "You kept it";
+  // What the store warned about by email comes before everything else (see replay in Code.gs).
+  const warning = storeWarningOf(record);
+  const hasReceipt = Boolean(record.receiptImageFileId || record.localReceiptUrl);
+  const isDisputed = Boolean(warning) && record.status === STATUS.returned;
   elementById("detail-surprise").textContent = record.isSurprise ? "A surprise, hidden from " + otherPeopleText() + "." : "";
 
   const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
@@ -1448,10 +2140,12 @@ function renderDetail() {
   const link = (address, label) => '<a class="app-button" target="_blank" rel="noopener" href="' + escapeHtml(address) + '">' + label + "</a>";
   const actions = [];
   const moreActions = [];
+  setHtml(elementById("detail-warning"), warning ? '<div class="app-notice app-notice--fault"><p>' + escapeHtml(warning) + "</p>" + (isDisputed ? '<span class="button-row">' +
+    (hasReceipt ? button("show-receipt", "Show the receipt photo", true) : button("add-receipt", "Add a receipt photo", true)) + button("reopen", "Put back on the list") + "</span>" : isToReturn ? button("already-handed-over", "I already handed it over") : "") + "</div>" : "");
   if (isToReturn) {
     if (picture) {
       actions.push(button("mark-returned", "Mark as returned", true));
-      if (hasOriginal && record.codeText) actions.push(button("toggle-original", showsOriginal ? "Show the sharp code" : "Code won't scan? Show the picture"));
+      if (hasOriginal && isPictureRedrawn(record)) actions.push(button("toggle-original", showsOriginal ? "Show the sharp code" : "Code won't scan? Show the picture"));
     } else if (needsPrintedLabel(record)) {
       actions.push(button("mark-returned", "Mark as returned", true));
     } else {
@@ -1461,11 +2155,15 @@ function renderDetail() {
     if (isLate(record)) actions.push(button("keep", "I'm keeping it"));
     if (!packingGroupOf(record).value) actions.push('<button type="button" class="app-button" data-edit-step="packing" data-return-id="' + escapeHtml(record.id) + '">Say how to pack it</button>');
     actions.push(button("edit", "Edit"));
-    if (record.deadlineDate && !record.calendarEventId) moreActions.push(link(googleCalendarLink(record), "Add a reminder to Google Calendar"));
+    if (record.deadlineDate && !record.calendarEventId && !record.isSurprise) moreActions.push(link(googleCalendarLink(record), "Add a reminder to Google Calendar"));
     if (!isLate(record)) moreActions.push(button("keep", "I'm keeping it"));
   } else if (record.status === STATUS.returned) {
-    actions.push(button("mark-refunded", "Refund arrived", true), button("add-receipt", record.receiptImageFileId || record.localReceiptUrl ? "Replace the receipt photo" : "Add a receipt photo"), button("reopen", "Not returned yet"));
+    actions.push(button("mark-refunded", finishedLabel(record), !isDisputed));
+    if (hasReceipt || !isDisputed) actions.push(button("add-receipt", hasReceipt ? "Replace the receipt photo" : "Add a receipt photo"));
+    if (!isDisputed) actions.push(button("reopen", "Put back on the list"));
+    actions.push(button("edit", "Edit"));
   } else {
+    if (record.status === STATUS.refunded) actions.push(button("not-refunded", isMoneylessSwap(record) ? "The store doesn't have it yet" : "Refund hasn't arrived"));
     actions.push(button("reopen", "Put back on the list"), button("edit", "Edit"));
   }
   // The saved copy opens on either phone. The Gmail link is only a fallback for returns from before copies were kept.
@@ -1474,7 +2172,7 @@ function renderDetail() {
   if (record.emailCopyFileId) emailActions.push(button("open-email", "Open the return email"));
   else if (String(record.sourceEmailUrl || "").startsWith("https://mail.google.com/")) emailActions.push(link(record.sourceEmailUrl, "Open the return email in Gmail"));
   moreActions.push(applicationState.isConfirmingDelete
-    ? '<div class="app-notice app-notice--fault"><p>Delete "' + escapeHtml(record.itemName) + '" for everyone? This can\'t be undone.</p><span class="button-row"><button type="button" class="app-button app-button--fault" data-action="delete-yes">Delete</button>' + button("delete-no", "Cancel") + "</span></div>"
+    ? '<div class="app-notice app-notice--fault"><p>Delete "' + escapeHtml(fullName(record)) + '" for everyone? This can\'t be undone.</p><span class="button-row"><button type="button" class="app-button app-button--fault" data-action="delete-yes">Delete</button>' + button("delete-no", "Cancel") + "</span></div>"
     : button("delete", "Delete"));
   setHtml(elementById("detail-actions"), actions.join(""));
   setHtml(elementById("detail-more-actions"), moreActions.join(""));
@@ -1484,19 +2182,20 @@ function renderDetail() {
     ["Packing", isToReturn ? packingGroupOf(record).title : ""],
     ["Bring", isToReturn ? (record.bringItems || []).join(", ") : ""],
     ["Bought from", record.storeName],
-    ["Whose", ownerOf(record) ? (ownerOf(record) === applicationState.personName ? "Yours" : ownerOf(record) + "'s") : ""],
+    ["Whose", ownerOf(record) ? (isMe(ownerOf(record)) ? "Yours" : ownerOf(record) + "'s") : ""],
     ["Taking it", isToReturn ? (record.assignedTo ? displayPerson(record.assignedTo) : "Either of you") : ""],
-    ["Refund", formatMoney(record.refundAmount)],
+    ["You get back", isMoneylessSwap(record) ? "A new one, no money" : formatMoney(record.refundAmount)],
     ["Order", record.orderNumber],
-    ["Added by", record.importedFromGmail ? (ownerOf(record) ? (ownerOf(record) === applicationState.personName ? "Your" : ownerOf(record) + "'s") + " Gmail" : "Gmail") : displayPerson(record.addedBy)],
+    ["Added by", record.importedFromGmail ? (ownerOf(record) ? (isMe(ownerOf(record)) ? "Your" : ownerOf(record) + "'s") + " Gmail" : "Gmail") : displayPerson(record.addedBy)],
     ["Reminder", record.isSurprise ? "Not on the Family calendar, so it stays a surprise" : record.calendarEventDate ? "On the Family calendar, " + friendlyDate(record.calendarEventDate) : ""],
+    ["From the store", storeNewsOf(record).filter(line => line !== warning).join(" ")],
     ["Notes", record.notes]
   ].filter(([, value]) => value);
   setHtml(elementById("detail-facts"), facts.map(([label, value]) => "<dt>" + escapeHtml(label) + "</dt><dd" + (label === "Order" ? ' class="app-code-text"' : "") + ">" + escapeHtml(value) + "</dd>").join(""));
 
   const receiptUrl = record.localReceiptUrl || applicationState.pictureUrls[record.receiptImageFileId];
   if (record.receiptImageFileId && !receiptUrl) ensurePictureLoaded(record.receiptImageFileId);
-  setHtml(elementById("detail-receipt"), receiptUrl ? '<div class="ui-card"><b>Receipt</b><div class="code-panel"><img alt="Return receipt" src="' + escapeHtml(receiptUrl) + '"></div></div>' : "");
+  setHtml(elementById("detail-receipt"), !receiptUrl && record.receiptImageFileId ? '<div class="ui-card"><b>Receipt</b><p>' + loadingText(record.receiptImageFileId, "receipt photo") + "</p></div>" : receiptUrl ? '<div class="ui-card"><b>Receipt</b><div class="code-panel"><img alt="Return receipt" src="' + escapeHtml(receiptUrl) + '"></div></div>' : "");
 }
 
 const receiptInput = document.createElement("input");
@@ -1510,8 +2209,8 @@ receiptInput.addEventListener("change", async () => {
   showToast("Saving the receipt");
   try {
     const { image, objectUrl } = await loadImageFromBlob(file);
-    if (applicationState.isShowingExamples) await updateRecord(recordId, { localReceiptUrl: objectUrl });
-    else await updateRecord(recordId, { receiptImageFileId: await uploadPicture(await shrinkImage(image, 1400), "receipt.jpg") });
+    if (applicationState.isShowingExamples) updateRecord(recordId, { localReceiptUrl: objectUrl });
+    else updateRecord(recordId, { receiptImageFileId: await keepPicture(await shrinkImage(image, 1400), "receipt.jpg") });
     showToast("Receipt saved");
   } catch (error) {
     showToast("Couldn't save the receipt photo");
@@ -1554,30 +2253,35 @@ elementById("detail-sheet").addEventListener("click", async event => {
   const record = recordById(recordId);
   if (!record) return;
   const action = button.dataset.action;
-  const undoTo = changes => ({ label: "Undo", run: () => updateRecord(recordId, changes).catch(saveFailed) });
   const leave = () => new Promise(resolve => goBackSteps(1, resolve));
   /** Changes the return, goes back to the list it came from, and says what happened. */
-  const changeAndGoBack = async (changes, message, undo) => { await leave(); await updateRecord(recordId, changes); showToast(message, undo); };
-  try {
-    if (action === "mark-returned") await changeAndGoBack({ status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName }, "Marked as returned", undoTo({ status: STATUS.toReturn, returnedOn: "", returnedBy: "" }));
-    else if (action === "mark-refunded") { await leave(); await markRefundArrived(recordId); }
-    else if (action === "reopen") await changeAndGoBack({ status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }, "Back on the list");
-    else if (action === "keep") await changeAndGoBack({ status: STATUS.kept }, "Off the list", undoTo({ status: STATUS.toReturn }));
-    else if (action === "toggle-original") { applicationState.detailShowsOriginal = !applicationState.detailShowsOriginal; renderDetail(); }
-    else if (action === "add-code") openAddSheet(record, "picture");
-    else if (action === "go-without-code") openStoreQueue([recordId], placeOfRecord(record));
-    else if (action === "edit") openAddSheet(record);
-    else if (action === "add-receipt") receiptInput.click();
-    else if (action === "open-email") openEmailCopy(record);
-    // Two taps to delete, so nothing disappears by accident.
-    else if (action === "delete" || action === "delete-no") { applicationState.isConfirmingDelete = action === "delete"; renderDetail(); }
-    else if (action === "delete-yes") {
-      await leave();
-      try { await deleteRecord(recordId); showToast("Deleted"); }
-      catch (error) { showToast("Couldn't delete: " + error.message); syncFromSheet(); }
-    }
-  } catch (error) {
-    saveFailed();
+  const changeAndGoBack = async (changes, message, undoChanges) => { await leave(); changeAndSay(recordId, changes, message, undoChanges); };
+  if (action === "mark-returned") await changeAndGoBack(handedOverToday(record), "Marked as returned" + (isPaidAlready(record) ? ". The money already came" : ""), { status: STATUS.toReturn, returnedOn: "", returnedBy: "", ...(isPaidAlready(record) ? { refundedOn: "" } : {}) });
+  // No date: only a hand-over after the warning is waiting for the store again, and the day can be filled in with Edit.
+  else if (action === "already-handed-over") changeAndSay(recordId, { status: STATUS.returned, returnedOn: "", returnedBy: applicationState.personName }, "Moved to Refunds. Show the store your receipt.", { status: STATUS.toReturn, returnedOn: "", returnedBy: "" });
+  else if (action === "mark-refunded") { await leave(); markRefundArrived(recordId); }
+  else if (action === "reopen") await changeAndGoBack({ status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }, "Back on the list");
+  else if (action === "not-refunded") await changeAndGoBack({ status: STATUS.returned, refundedOn: "" }, "Back under Refunds");
+  else if (action === "show-receipt") elementById("detail-receipt").scrollIntoView({ block: "start" });
+  else if (action === "keep") await changeAndGoBack({ status: STATUS.kept }, "Off the list", { status: STATUS.toReturn });
+  else if (action === "toggle-original") { applicationState.detailShowsOriginal = !applicationState.detailShowsOriginal; renderDetail(); }
+  else if (action === "add-code") openAddSheet(record, "picture");
+  else if (action === "go-without-code") openStoreQueue([recordId], placeOfRecord(record));
+  else if (action === "edit") openAddSheet(record);
+  else if (action === "add-receipt") receiptInput.click();
+  else if (action === "open-email") openEmailCopy(record);
+  // Two taps to delete, so nothing disappears by accident.
+  else if (action === "delete" || action === "delete-no") { 
+    applicationState.isConfirmingDelete = action === "delete";
+    renderDetail();
+    const next = elementById("detail-more-actions").querySelector('[data-action="' + (action === "delete" ? "delete-no" : "delete") + '"]');
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: "center" });
+  }
+  else if (action === "delete-yes") {
+    await leave();
+    showToast("Deleted");
+    deleteRecord(recordId);
   }
 });
 
@@ -1588,10 +2292,16 @@ let screenWakeLock = null;
 async function keepScreenOn() {
   try { if ("wakeLock" in navigator) screenWakeLock = await navigator.wakeLock.request("screen"); } catch (error) { screenWakeLock = null; }
 }
+/** The phone lets go of it when it is locked or another app opens. */
+function keepScreenOnAgain() {
+  const sheetId = openSheetId();
+  const shown = sheetId === "detail-sheet" ? recordById(applicationState.openDetailId) : null;
+  if ((sheetId === "store-sheet" && storeSession.placeName) || (shown && shown.status === STATUS.toReturn)) keepScreenOn();
+}
 function releaseScreenWakeLock() {
   if (screenWakeLock) { screenWakeLock.release().catch(() => {}); screenWakeLock = null; }
 }
-const storeSession = { placeName: null, queueIds: [], position: 0, returnedIds: [], showOriginal: false, showsSurpriseName: false };
+const storeSession = { placeName: null, queueIds: [], position: 0, returnedIds: [], names: {}, showOriginal: false, showsSurpriseName: false };
 
 /** Back at the top left, where this is in the middle, and anything else on the right. */
 function topBarHtml(whereText, buttonId, extraHtml) {
@@ -1608,16 +2318,19 @@ function renderStorePlacePicker() {
   const toReturn = groupReturns(applicationState.returnRecords).toReturn;
   const content = elementById("store-content");
   const places = [...new Set(toReturn.map(placeOfRecord))].map(place => [place, toReturn.filter(record => placeOfRecord(record) === place)]).sort((first, second) => second[1].length - first[1].length);
-  content.innerHTML = topBarHtml("", "store-close-button") + '<div class="page"><h1 class="app-title">' + (toReturn.length ? "Where are you?" : "Nothing to return") + "</h1>" +
+  const html = topBarHtml("", "store-close-button") + '<div class="page"><h1 class="app-title">' + (toReturn.length ? "Where are you?" : "Nothing to return") + "</h1>" +
     (toReturn.length ? '<div class="ui-card row-list">' + places.map(([place, records]) => '<button type="button" class="app-row" data-store-ids="' + escapeHtml(records.map(record => record.id).join(",")) + '" data-store-place="' + escapeHtml(place) + '"><span><b>' + escapeHtml(place) + "</b><small>" + plural(records.length, "return") + "</small></span></button>").join("") + "</div>" +
       (places.length > 1 ? '<button type="button" class="app-button" data-store-ids="' + escapeHtml(toReturn.map(record => record.id).join(",")) + '" data-store-place="Every place">Show all ' + toReturn.length + " in a row</button>" : "")
       : "<p>Everything has been handed over.</p>") + "</div>";
+  if (!setHtml(content, html)) return;
   elementById("store-close-button").addEventListener("click", goBack);
-  content.querySelectorAll("[data-store-ids]").forEach(button => button.addEventListener("click", () => { startStoreQueue(button.dataset.storeIds.split(","), button.dataset.storePlace); renderStoreCard(); }));
+  content.querySelectorAll("[data-store-ids]").forEach(button => button.addEventListener("click", () => { startStoreQueue(button.dataset.storeIds.split(","), button.dataset.storePlace); renderStoreCard(); focusHeading(content); }));
 }
 function startStoreQueue(recordIds, placeLabel) {
   storeSession.placeName = placeLabel;
-  storeSession.queueIds = recordIds;
+  // The ones with a code first: that is what the cashier is waiting for.
+  const records = recordIds.map(recordById).filter(record => record && record.status === STATUS.toReturn);
+  storeSession.queueIds = [...records.filter(hasCode), ...records.filter(record => !hasCode(record))].map(record => record.id);
   storeSession.position = 0;
   storeSession.returnedIds = [];
   storeSession.showOriginal = false;
@@ -1635,7 +2348,10 @@ function renderStoreCard() {
   const content = elementById("store-content");
   if (storeSession.position >= storeSession.queueIds.length) { renderStoreSummary(); return; }
   const record = recordById(storeSession.queueIds[storeSession.position]);
-  if (!record) { storeSession.position += 1; renderStoreCard(); return; }
+  if (!record) { renderGoneCard(storeSession.queueIds[storeSession.position]); return; }
+  storeSession.names[record.id] = listName(record);
+  // Handed over or put aside on the other phone while its code was up here.
+  const isDoneElsewhere = record.status !== STATUS.toReturn;
   const picture = codePictureHtml(record, "large");
   const hasOriginal = Boolean(record.codeImageFileId || record.localImageUrl);
   const bring = (record.bringItems || []).map(item => item.charAt(0).toLowerCase() + item.slice(1)).join(", ");
@@ -1643,54 +2359,83 @@ function renderStoreCard() {
   if (!codeHtml && needsPrintedLabel(record)) codeHtml = '<p class="big-text words">Hand over the packed box with its label on.</p>';
   else if (!codeHtml) codeHtml = '<p class="big-text words">No code saved. Give the cashier ' + escapeHtml(bring || "the item and receipt") + ".</p>" + (record.orderNumber ? "<p>Order number</p><p class=\"big-text\">" + escapeHtml(record.orderNumber) + "</p>" : "");
   const total = storeSession.queueIds.length;
-  const isLast = storeSession.position === total - 1;
+  const position = storeSession.position;
+  // The words on the button must fit what comes: nothing more to show when the other phone handed over the rest.
+  const isLast = !storeSession.queueIds.slice(position + 1).some(isStillToReturn);
   const isNameHidden = record.isSurprise && !storeSession.showsSurpriseName;
   // The item itself always comes along, so only anything else is worth reading at the counter.
   const alsoBring = picture ? (record.bringItems || []).filter(item => item !== "The item").map(item => item.charAt(0).toLowerCase() + item.slice(1)).join(", ") : "";
-  const facts = [isNameHidden ? "" : whoseText(record), formatMoney(record.refundAmount), record.storeName && !isNameless(record) ? record.storeName : ""].filter(Boolean).join(", ");
-  const isShownAgain = lastHtmlByElement.get(content) === record.id + storeSession.position;
-  const scrollTop = isShownAgain ? elementById("store-sheet").scrollTop : 0;
-  lastHtmlByElement.set(content, record.id + storeSession.position);
-  content.innerHTML = topBarHtml(total > 1 ? (storeSession.position + 1) + " of " + total : storeSession.placeName, "store-exit-button",
+  const facts = [isNameHidden ? "" : whoseText(record), isMoneylessSwap(record) ? "A swap" : formatMoney(record.refundAmount), record.storeName && !isNameless(record) ? record.storeName : ""].filter(Boolean).join(", ");
+  const html = topBarHtml(total > 1 ? (position + 1) + " of " + total : storeSession.placeName, "store-exit-button",
       storeSession.returnedIds.length ? '<button type="button" class="app-button" id="store-undo-button">Undo last</button>' : "") +
-    '<div class="page store-page"><div><h1 class="app-title">' + escapeHtml(isNameHidden ? "A surprise" : fullName(record)) + "</h1>" + (facts ? "<p>" + escapeHtml(facts) + "</p>" : "") + "</div>" +
+    '<div class="page store-page" data-return="' + escapeHtml(record.id) + '"><div><h1 class="app-title">' + escapeHtml(isNameHidden ? "A surprise" : fullName(record)) + "</h1>" + (facts ? "<p>" + escapeHtml(facts) + "</p>" : "") +
+    (isDoneElsewhere ? '<p class="lead">' + escapeHtml("This " + STATUS_WORDS[record.status] + ".") + "</p>" : "") + "</div>" +
     (record.notes ? "<p><b>Note:</b> " + escapeHtml(record.notes) + "</p>" : "") +
     '<div class="ui-card code-panel">' + codeHtml + "</div>" +
     (alsoBring ? "<p>Also hand over " + escapeHtml(alsoBring) + ".</p>" : "") +
     (isNameHidden ? '<button type="button" class="app-button" id="store-name-button">Show what it is</button>' : "") +
-    (hasOriginal && picture ? '<button type="button" class="app-button" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Won't scan? Show the picture") + "</button>" : "") +
-    '<div class="store-buttons"><button type="button" class="app-button" id="store-skip-button">Skip</button><button type="button" class="app-button app-button--next" id="store-done-button">' + (isLast ? "Returned" : "Returned, show next") + "</button></div></div>";
-  elementById("store-sheet").scrollTop = scrollTop;
-  const goToCard = position => { storeSession.position = position; storeSession.showOriginal = false; storeSession.showsSurpriseName = false; renderStoreCard(); };
+    (hasOriginal && isPictureRedrawn(record) ? '<button type="button" class="app-button" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Won't scan? Show the picture") + "</button>" : "") +
+    '<div class="store-buttons' + (isDoneElsewhere ? " single" : "") + '">' + (isDoneElsewhere ? "" : '<button type="button" class="app-button" id="store-skip-button">Skip</button>') +
+    '<button type="button" class="app-button app-button--next" id="store-done-button">' + (isDoneElsewhere ? "Next" : isLast ? "Returned" : "Returned, show next") + "</button></div></div>";
+  // The same card again, after the 30-second refresh: leave it alone, so nothing moves under the scanner.
+  if (!setHtml(content, html)) return;
   // Leaving part way through says what's still to do; leaving untouched just goes back.
   elementById("store-exit-button").addEventListener("click", () => { if (storeSession.returnedIds.length) { storeSession.position = total; renderStoreSummary(); } else goBack(); });
-  elementById("store-skip-button").addEventListener("click", () => goToCard(storeSession.position + 1));
+  if (!isDoneElsewhere) elementById("store-skip-button").addEventListener("click", () => { if (!isAccidentalSecondTap("counter")) showNextCard(); });
   elementById("store-done-button").addEventListener("click", () => {
+    if (isAccidentalSecondTap("counter")) return;
+    if (isDoneElsewhere) { showNextCard(); return; }
     storeSession.returnedIds.push(record.id);
-    goToCard(storeSession.position + 1);
-    updateRecord(record.id, { status: STATUS.returned, returnedOn: todayAsDateString(), returnedBy: applicationState.personName }).catch(saveFailed);
+    showNextCard();
+    updateRecord(record.id, handedOverToday(record));
   });
   const onTap = (id, run) => { const button = elementById(id); if (button) button.addEventListener("click", run); };
   onTap("store-undo-button", () => {
-    const lastId = storeSession.returnedIds.pop();
-    goToCard(storeSession.queueIds.indexOf(lastId));
-    updateRecord(lastId, { status: STATUS.toReturn, returnedOn: "", returnedBy: "" }).catch(saveFailed);
+    if (isAccidentalSecondTap("counter")) return;
+    const last = recordById(storeSession.returnedIds.pop());
+    // Refunded or taken off the list by the other person since: that isn't what is being undone here.
+    if (!last || last.status === STATUS.refunded && !isPaidAlready(last)) { if (last) sayItStays(last); else showToast("That return was taken off the list on the other phone"); renderStoreCard(); return; }
+    goToCard(storeSession.queueIds.indexOf(last.id));
+    updateRecord(last.id, { status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" });
   });
   onTap("store-original-button", () => { storeSession.showOriginal = !storeSession.showOriginal; renderStoreCard(); });
   onTap("store-name-button", () => { storeSession.showsSurpriseName = true; renderStoreCard(); });
 }
-/** The end of a store trip: what went back, each with Undo, and what's still in the car. */
+function isStillToReturn(recordId) { return (recordById(recordId) || {}).status === STATUS.toReturn; }
+function showNextCard() {
+  let position = storeSession.position + 1;
+  while (position < storeSession.queueIds.length && !isStillToReturn(storeSession.queueIds[position])) position += 1;
+  goToCard(position);
+}
+function goToCard(position) {
+  Object.assign(storeSession, { position, showOriginal: false, showsSurpriseName: false });
+  renderStoreCard();
+  elementById("store-sheet").scrollTop = 0;
+  focusHeading(elementById("store-content"));
+}
+/** Taken off the list on the other phone while its code was up here: say so, instead of putting another code under the scanner. */
+function renderGoneCard(recordId) {
+  const html = topBarHtml("", "store-exit-button") + '<div class="page store-page"><h1 class="app-title">' + escapeHtml(storeSession.names[recordId] || "That return") + '</h1><p class="lead">This was just taken off the list on the other phone.</p>' +
+    '<div class="store-buttons single"><button type="button" class="app-button app-button--next" id="store-done-button">Next</button></div></div>';
+  if (!setHtml(elementById("store-content"), html)) return;
+  elementById("store-exit-button").addEventListener("click", goBack);
+  elementById("store-done-button").addEventListener("click", showNextCard);
+}
+/** The end of a store trip: what's still in the car, then what went back, each with Undo and what happens to it now. */
 function renderStoreSummary() {
   const content = elementById("store-content");
-  const handedOver = storeSession.returnedIds.map(recordById).filter(record => record && record.status === STATUS.returned);
+  const handedOver = storeSession.returnedIds.map(recordById).filter(record => record && [STATUS.returned, STATUS.refunded].includes(record.status));
   const notDone = storeSession.queueIds.map(recordById).filter(record => record && record.status === STATUS.toReturn);
-  const html = '<div class="page store-page summary-page"><h1 class="app-title">' + (!handedOver.length ? "Nothing handed over" : notDone.length ? handedOver.length + " of " + (handedOver.length + notDone.length) + " handed over" : handedOver.length === 1 ? "Handed over" : "All " + handedOver.length + " handed over") + "</h1>" +
-    (notDone.length ? '<h2 class="app-heading">Still to return</h2><div class="ui-card row-list">' + notDone.map(record => '<p class="plain-line">' + escapeHtml(listName(record)) + "</p>").join("") + "</div>" : "") +
-    (handedOver.length ? '<h2 class="app-heading">Waiting for the refund</h2><div class="ui-card row-list">' + handedOver.map(record =>
-      '<div class="line"><p class="plain-line">' + escapeHtml(listName(record)) + '</p><button type="button" class="app-button" data-undo-returned="' + escapeHtml(record.id) + '">Undo</button></div>').join("") + "</div>" : "") +
-    '<div class="store-buttons single"><button type="button" class="app-button app-button--next" id="store-finish-button">Done</button></div></div>';
-  lastHtmlByElement.delete(content);
-  content.innerHTML = html;
+  const lines = (heading, records, buttonFor) => (records.length ? '<h2 class="app-heading">' + heading + '</h2><div class="ui-card row-list">' + records.map(record =>
+    '<div class="line"><p class="plain-line">' + escapeHtml(listName(record)) + "</p>" + buttonFor(record) + "</div>").join("") + "</div>" : "");
+  const isPaid = record => record.status === STATUS.refunded;
+  const isSwap = record => !isPaid(record) && isMoneylessSwap(record);
+  setHtml(content, '<div class="page store-page summary-page"><h1 class="app-title">' + (!handedOver.length ? "Nothing handed over" : notDone.length ? handedOver.length + " of " + (handedOver.length + notDone.length) + " handed over" : handedOver.length === 1 ? "Handed over" : "All " + handedOver.length + " handed over") + "</h1>" +
+    lines("Still to return", notDone, () => "") +
+    lines("Waiting for the refund", handedOver.filter(record => !isPaid(record) && !isSwap(record)), undoButtonHtml) +
+    lines("Swaps, no money back", handedOver.filter(isSwap), undoButtonHtml) +
+    lines("Already refunded", handedOver.filter(isPaid), undoButtonHtml) +
+    '<div class="store-buttons single"><button type="button" class="app-button app-button--next" id="store-finish-button">Done</button></div></div>');
   elementById("store-finish-button").addEventListener("click", () => closeAllScreens(() => goToPlace("return")));
   releaseScreenWakeLock();
 }
@@ -1701,28 +2446,35 @@ function renderStoreSummary() {
 const HELP_STEPS = [
   { title: "Adding a return", text: ["Take a screenshot of the code in the store's app. In the screenshot preview tap Share, then Returns.", "Or tap Add in the menu and choose the picture."] },
   { title: "At the store", text: ["Pick the store at the top of To return. Tick what you're taking, or leave everything unticked to take the whole pile. The other phone shows what you've ticked.", "At the counter tap Show codes. Each code shows big, one at a time. Tap Returned after each one. It works with no signal, and the list catches up later.", "Something you handed over stays on the list until tomorrow with an Undo button."] },
-  { title: "When the refund lands", text: ["Open Refunds and tap Refund arrived. After 10 days without one, the app says it's late."] },
-  { title: "Reminders", text: ["Each evening a check reads Dave's Gmail for new returns and puts deadlines on the Family Google Calendar, two days early."] }
+  { title: "When the refund lands", text: ["When the store emails that it paid, the return moves to Finished by itself. If no email comes, open Refunds and tap Refund arrived.", "After 10 days without a refund, the app says it's late.", "Getting a new one instead of the money? Open the return, tap Edit, then You get back."] },
+  { title: "Reminders", text: ["Returns in your store emails are added by themselves within a few minutes. When a store says it never got something back, the first screen warns you and says what to do.", "Each deadline goes on the Family Google Calendar, two days early."] }
 ];
 elementById("setup-steps").innerHTML = HELP_STEPS.map(step => '<details class="app-fold"><summary>' + escapeHtml(step.title) + '</summary><div class="fold-body">' + step.text.map(line => "<p>" + escapeHtml(line) + "</p>").join("") + "</div></details>").join("");
 
 function renderSettings() {
   elementById("setting-person").textContent = applicationState.personName || "No name yet";
+  const waitingCount = unsentCount(WAIT_BEFORE_SAYING_UNSENT_MILLISECONDS);
   elementById("setting-sync").textContent = applicationState.isShowingExamples ? "Not connected, showing examples"
     : !applicationState.connection ? "Not connected"
+    : !waitingCount && !applicationState.syncProblem && unsentCount() ? "Sending your last change now"
+    : waitingCount ? plural(waitingCount, "change") + " on this phone not sent yet"
     : applicationState.syncProblem ? "Not up to date" + (applicationState.lastSyncedAt ? ", last seen " + syncTimeText() : "")
     : applicationState.lastSyncedAt ? "Up to date, checked " + syncTimeText() : "Checking now";
 }
 async function refreshNow() {
   if (applicationState.isShowingExamples) { showToast("Examples don't need refreshing"); return; }
   await syncFromSheet();
-  showToast(applicationState.syncProblem ? "Couldn't refresh" : "Up to date");
+  showToast(applicationState.syncProblem ? "Couldn't refresh" : unsentCount() ? "The list is up to date, but " + plural(unsentCount(), "change") + " made here couldn't be sent yet" : "Up to date");
 }
 elementById("change-person-button").addEventListener("click", () => openPersonSheet());
 elementById("refresh-button").addEventListener("click", refreshNow);
 function showDisconnectConfirm(isShown) {
+  elementById("disconnect-question").textContent = "Disconnect this phone now?" + unsentChangesText();
   elementById("disconnect-confirm").hidden = !isShown;
   elementById("disconnect-button").hidden = isShown;
+  if (openScreens.length || currentPlace !== "settings") return;
+  elementById(isShown ? "disconnect-no-button" : "disconnect-button").focus({ preventScroll: true });
+  elementById(isShown ? "disconnect-confirm" : "disconnect-button").scrollIntoView({ block: "center" });
 }
 elementById("disconnect-button").addEventListener("click", () => showDisconnectConfirm(true));
 elementById("disconnect-no-button").addEventListener("click", () => showDisconnectConfirm(false));
@@ -1731,15 +2483,10 @@ elementById("disconnect-yes-button").addEventListener("click", async () => {
   // A disconnected phone shouldn't keep getting alerts for this household.
   try { await turnOffAlerts(); } catch (error) { /* carry on disconnecting */ }
   writeStorage(STORAGE_KEYS.connection, null);
-  writeStorage(STORAGE_KEYS.cachedReturns, null);
-  writeStorage(STORAGE_KEYS.unsentChanges, null);
-  applicationState.unsentChanges = {};
+  forgetList();
   applicationState.connection = null;
-  applicationState.returnRecords = [];
-  applicationState.isShowingExamples = false;
-  applicationState.hasLoadedOnce = false;
-  applicationState.lastSyncedAt = 0;
-  applicationState.syncProblem = "";
+  renderAlertsToggle();
+  elementById("connect-link-input").value = "";
   renderEverythingOpen();
   shareAlertSettingsWithWorker().catch(() => {});
   openConnectSheet();
@@ -1798,11 +2545,35 @@ async function takeSharedPicture() {
     if (!response) return;
     const blob = await response.blob();
     await cache.delete("shared-image");
-    closeAllScreens(() => { openAddSheet(null); takePictureIntoDraft(blob); });
+    putDraftAside();
+    closeAllScreens(() => {
+      const withoutCode = groupReturns(applicationState.returnRecords).toReturn.filter(record => !hasCode(record) && !needsPrintedLabel(record));
+      if (withoutCode.length) askWhatPictureIsFor(blob, withoutCode); else addPictureTo(null, blob);
+    });
   } catch (error) {
     showToast("Couldn't open the shared picture");
   }
 }
+function addPictureTo(record, blob) {
+  openAddSheet(record, record ? "picture" : undefined);
+  takePictureIntoDraft(blob);
+}
+/** Most screenshots are the code for something already on the list, which came from an email without its code. */
+let sharedPicture = null;
+function askWhatPictureIsFor(blob, records) {
+  sharedPicture = blob;
+  const address = URL.createObjectURL(blob);
+  setHtml(elementById("shared-picture"), '<img alt="The picture you shared" src="' + address + '">');
+  setHtml(elementById("shared-choices"), records.map(record => '<button type="button" class="app-row" data-picture-for="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(fullName(record)) + "</b><small>" + escapeHtml([record.storeName && "From " + record.storeName, whoseText(record)].filter(Boolean).join(", ")) + "</small></span></button>").join(""));
+  openScreen("shared-sheet");
+}
+elementById("shared-sheet").addEventListener("click", event => {
+  const choice = event.target.closest("[data-picture-for]");
+  if (!choice || !sharedPicture) return;
+  const blob = sharedPicture;
+  sharedPicture = null;
+  goBackSteps(1, () => addPictureTo(recordById(choice.dataset.pictureFor) || null, blob));
+});
 
 
 /* =========================================================================
@@ -1821,8 +2592,9 @@ function phoneCanShowAlerts() {
 
 async function currentPushSubscription() {
   if (!phoneCanShowAlerts()) return null;
-  const registration = await navigator.serviceWorker.ready;
-  return registration.pushManager.getSubscription();
+  // Its part behind the scenes may never have been installed: then there is nothing to wait for.
+  const registration = await Promise.race([navigator.serviceWorker.ready, new Promise(resolve => setTimeout(resolve, 3000, null))]);
+  return registration && registration.pushManager.getSubscription();
 }
 
 /** Copies what the service worker needs (the Sheet's address and key, and this phone's name) where it can read it. */
@@ -1890,18 +2662,24 @@ async function renderAlertsToggle() {
 try {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", event => {
-      const recordId = event.data && event.data.openReturn;
-      if (recordId && applicationState.returnRecords.some(record => record.id === recordId)) closeAllScreens(() => openDetail(recordId));
-      else if (recordId) syncFromSheet().then(() => { if (applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId); });
+      if (event.data && event.data.openReturn) openFromAlert(event.data.openReturn);
     });
   }
 } catch (error) { /* this view has no service workers, so no alerts arrive here */ }
 
+/** Shows the return an alert is about. The code at the counter and a half-filled return stay up; then it is only offered. */
+async function openFromAlert(recordId) {
+  if (!recordById(recordId)) await syncFromSheet();
+  const record = recordById(recordId);
+  if (!record) { showToast(applicationState.syncProblem ? "That return hasn't reached this phone yet" : "That return isn't on the list any more"); return; }
+  const open = () => { putDraftAside(); closeAllScreens(() => openDetail(recordId)); };
+  if (["store-sheet", "add-sheet"].includes(openSheetId())) showToast("News about " + nameInSentence(record), { label: "Open", run: open }); else open();
+}
+
 elementById("alerts-toggle").addEventListener("click", async () => {
   const toggle = elementById("alerts-toggle");
-  toggle.disabled = true;
   try {
-    if (toggle.getAttribute("aria-pressed") === "true") await turnOffAlerts(); else await turnOnAlerts();
+    await whileSwitchedOff(toggle, () => (toggle.getAttribute("aria-pressed") === "true" ? turnOffAlerts() : turnOnAlerts()));
   } catch (error) {
     showToast("Couldn't change alerts: " + (error.message || error));
   }
@@ -1912,49 +2690,95 @@ elementById("alerts-toggle").addEventListener("click", async () => {
    Start-up and routes
    #add, #store and #settings open straight to that screen (for shortcuts).
    ========================================================================= */
-function routeFromHash() {
-  const route = location.hash.replace("#", "");
-  if (route.startsWith("connect=")) return;
+function routeFromHash(hash = location.hash) {
+  const route = hash.replace("#", "");
   if (!route) return;
+  const connectionFromLink = parseConnectText(hash);
+  if (connectionFromLink) {
+    elementById("connect-link-input").value = location.origin + location.pathname + hash;
+    takeConnectLink(connectionFromLink);
+    return;
+  }
+  // Not before this phone is connected and has a name: the address stays, and is looked at again after that.
+  if (openScreens.some(screen => screen.isFirstRun)) return;
   // The address is cleared first, so going back never opens the same screen twice.
-  history.replaceState({ place: currentPlace, depth: 0 }, "", location.pathname + location.search);
+  if (location.hash) history.replaceState({ place: currentPlace, depth: 0 }, "", location.pathname + location.search);
   if (route === "add-shared") takeSharedPicture();
   else if (route === "add") openAddSheet(null);
   else if (route === "store") openStoreMode();
   else if (route === "settings") goToPlace("settings");
   // Tapping an alert opens the app on that return.
-  else if (route.startsWith("return=")) {
-    const recordId = decodeURIComponent(route.slice("return=".length));
-    if (applicationState.returnRecords.some(record => record.id === recordId)) openDetail(recordId);
-  }
+  else if (route.startsWith("return=")) openFromAlert(decodeURIComponent(route.slice("return=".length)));
 }
 
+/** An address opened while the app is running adds a step to the back button. Take that off first, then go where it says. */
+function followAddress() {
+  const hash = location.hash;
+  if (!hash) return;
+  if (!usesBrowserHistory || openScreens.some(screen => screen.isFirstRun)) { routeFromHash(hash); return; }
+  markGoingBack();
+  runAfterGoingBack = () => routeFromHash(hash);
+  history.back();
+}
+/** After a reload the phone's back button still remembers screens that aren't open any more: step back past them first. */
+function leaveOldHistory() {
+  const state = history.state;
+  const steps = usesBrowserHistory && state ? (state.depth || 0) + (state.place && state.place !== "return" ? 1 : 0) : 0;
+  if (!steps || location.hash) return Promise.resolve();
+  return new Promise(resolve => {
+    markGoingBack();
+    window.addEventListener("popstate", resolve, { once: true });
+    setTimeout(resolve, 600);
+    history.go(-steps);
+  });
+}
+
+/**
+ * What a phone on version 21 hadn't sent yet, by return id: the cells that changed, or a whole return that was added or
+ * edited. Can go once every phone has been on a later version.
+ */
+function takeOverChangesFromVersion21() {
+  const unsent = readStorage(STORAGE_KEYS.changesFromVersion21, {});
+  writeStorage(STORAGE_KEYS.changesFromVersion21, null);
+  Object.entries(unsent).forEach(([recordId, cells]) => {
+    const { id, ...changes } = cells;
+    // A return the Sheet already has is left as it is there; the edit after it still counts.
+    if (id) addRecord(cells);
+    if (!id || cells.updatedAt > cells.createdAt) updateRecord(recordId, changes);
+  });
+}
 function start() {
   applicationState.personName = readStorage(STORAGE_KEYS.personName, "");
   applicationState.connection = readStorage(STORAGE_KEYS.connection, null);
   applicationState.returnRecords = readStorage(STORAGE_KEYS.cachedReturns, []);
+  applicationState.waitingChanges = readStorage(STORAGE_KEYS.waitingChanges, []);
   applicationState.householdPeople = readStorage(STORAGE_KEYS.householdPeople, []);
-  applicationState.unsentChanges = readStorage(STORAGE_KEYS.unsentChanges, {});
+  applicationState.lastSyncedAt = readStorage(STORAGE_KEYS.lastSyncedAt, 0);
+  applicationState.unfinishedDrafts = readStorage(STORAGE_KEYS.unfinishedReturns, []);
+  applicationState.seenRefundNews = readStorage(STORAGE_KEYS.seenRefundNews, []);
   applicationState.tickedSurpriseIds = readStorage(STORAGE_KEYS.tickedSurprises, []);
+  takeOverChangesFromVersion21();
   renderEverythingOpen();
   renderAlertsToggle();
   showCurrentScreen();
 
-  const connectionFromLink = parseConnectText(location.hash);
-  if (connectionFromLink) { connectWith(connectionFromLink); return; }
-  if (!applicationState.connection) { openConnectSheet(); return; }
+  if (!applicationState.connection) { openConnectSheet(); routeFromHash(); return; }
   if (!applicationState.personName) openPersonSheet(true);
 
-  syncFromSheet().then(routeFromHash);
+  // What was asked for opens at once, from what this phone already has; the Sheet can take a while on weak signal.
+  leaveOldHistory().then(() => routeFromHash());
+  syncFromSheet();
   // Keep the service worker's copy of the connection and name current, so alerts can be shown.
   shareAlertSettingsWithWorker().catch(() => {});
   preloadPicturesForOpenReturns();
+  forgetUnusedPictures();
 }
 
 // Keep both phones in step: refresh when the app comes back and every 30 seconds while open.
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncFromSheet(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { syncFromSheet(); keepScreenOnAgain(); } });
+window.addEventListener("online", syncFromSheet);
 setInterval(() => { if (document.visibilityState === "visible") syncFromSheet(); }, SYNC_EVERY_MILLISECONDS);
-window.addEventListener("hashchange", routeFromHash);
+window.addEventListener("hashchange", followAddress);
 
 // Works without it, just not offline. Some embedded views refuse service workers outright, so this can't stop the app.
 try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(() => {}); } catch (error) { /* no offline copy here */ }

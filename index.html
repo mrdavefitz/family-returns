@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=21">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=21">
-<link rel="stylesheet" href="styles.css?v=21">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=22">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=22">
+<link rel="stylesheet" href="styles.css?v=22">
 </head>
 <body>
 
@@ -38,7 +38,8 @@
     </div>
     <div class="stack">
       <div class="stack" id="returned-today"></div>
-      <div id="refund-notice"></div>
+      <div id="unfinished-notice"></div>
+      <div class="stack" id="refund-notice"></div>
       <div class="app-notice app-notice--plain" id="example-banner" hidden>
         <p>These are examples. Nothing you do here is saved.</p>
         <button type="button" class="app-button" id="leave-examples-button">Leave examples</button>
@@ -70,19 +71,19 @@
   <details class="ui-card app-fold"><summary>More</summary><div class="fold-body">
     <p id="disconnect-text">Disconnecting takes the list off this phone. You need the connect link to get it back.</p>
     <button type="button" class="app-button" id="disconnect-button">Disconnect this phone</button>
-    <div class="app-notice app-notice--fault" id="disconnect-confirm" hidden><p>Disconnect this phone now?</p><span class="button-row"><button type="button" class="app-button app-button--fault" id="disconnect-yes-button">Disconnect</button><button type="button" class="app-button" id="disconnect-no-button">Cancel</button></span></div>
+    <div class="app-notice app-notice--fault" id="disconnect-confirm" hidden><p id="disconnect-question"></p><span class="button-row"><button type="button" class="app-button app-button--fault" id="disconnect-yes-button">Disconnect</button><button type="button" class="app-button" id="disconnect-no-button">Cancel</button></span></div>
   </div></details>
 </div></main>
 
 <!-- First run: connect this phone to the family's Google Sheet -->
 <section class="sheet sheet--full" id="connect-sheet" hidden aria-label="Connect this phone"><div class="page">
-  <h1 class="app-title">Connect this phone</h1>
-  <p>Open the connect link on this phone. Dave has it on the Setup tab of the Family Returns Google Sheet, or he can text it to you. You only do this once.</p>
-  <div>
+  <h1 class="app-title" id="connect-title">Connect this phone</h1>
+  <p id="connect-intro"></p>
+  <div id="connect-link-field">
     <label class="app-label" for="connect-link-input">Or paste the connect link here</label>
     <input type="text" class="app-input" id="connect-link-input" autocomplete="off" placeholder="https://mrdavefitz.github.io/family-returns/#connect=…">
   </div>
-  <div class="app-notice" id="connect-warning" hidden></div>
+  <div class="app-notice" id="connect-warning" role="alert" hidden></div>
   <button type="button" class="app-button app-button--next" id="connect-button">Connect</button>
   <button type="button" class="app-button" id="connect-examples-button">Just looking? Try it with examples</button>
 </div></section>
@@ -97,8 +98,9 @@
     <label class="app-label" for="person-name-input">Your first name</label>
     <input type="text" class="app-input" id="person-name-input" autocomplete="given-name">
   </div>
-  <div class="app-choices" id="person-name-chips"></div>
+  <div class="app-choices" id="person-name-chips" role="group" aria-label="Names on the list"></div>
   <button type="button" class="app-button app-button--next" id="person-save-button">Done</button>
+  <div class="app-notice" id="person-question" role="alert" hidden><p id="person-question-text"></p><span class="button-row"><button type="button" class="app-button app-button--next" id="person-move-button"></button><button type="button" class="app-button" id="person-leave-button"></button></span></div>
 </div></section>
 
 <!-- Add asks one thing per screen. Edit shows every answer as a row; tapping a row opens that one screen. -->
@@ -112,46 +114,55 @@
       <p id="picture-intro">The store's app gives you a code to scan. Pick your screenshot of it, or take a photo of the label or receipt.</p>
       <div class="ui-card preview" id="image-preview" hidden>
         <div class="thumb" id="image-preview-thumb"></div>
-        <div><b id="image-status">Reading the code</b><p class="app-small" id="image-status-hint"></p></div>
+        <div><b id="image-status" role="status">Reading the code</b><p class="app-small" id="image-status-hint"></p></div>
       </div>
       <button type="button" class="app-button" id="pick-image-button">Choose a picture</button>
     </div>
     <div class="stack" data-step="what">
       <div><label class="app-label" for="item-name-input">Item</label>
-      <input type="text" class="app-input" id="item-name-input" placeholder="Blue rain jacket" autocomplete="off"></div>
-      <div><span class="app-label">Bought from</span>
-      <div class="app-choices" id="store-name-chips"></div>
+      <input type="text" class="app-input" id="item-name-input" aria-describedby="add-form-warning" placeholder="Blue rain jacket" autocomplete="off"></div>
+      <div><span class="app-label" id="store-label">Bought from</span>
+      <div class="app-choices" id="store-name-chips" role="group" aria-labelledby="store-label"></div>
       <input type="text" class="app-input below" id="store-name-other-input" placeholder="Store name" aria-label="Store name" hidden></div>
     </div>
     <div class="stack" data-step="where">
-      <div class="app-choices" id="drop-off-chips"></div>
+      <div class="app-choices" id="drop-off-chips" role="group" aria-label="Where it goes back"></div>
       <input type="text" class="app-input" id="drop-off-other-input" placeholder="Where to drop it off" aria-label="Where to drop it off" hidden>
     </div>
     <div class="stack" data-step="where packing">
       <h2 class="app-heading" data-step="where">Does it need a box?</h2>
-      <div class="app-choices" id="packing-chips"></div>
+      <div class="app-choices" id="packing-chips" role="group" aria-label="Does it need a box?"></div>
       <p id="packing-hint"></p>
     </div>
     <div class="stack" data-step="when">
-      <div class="app-choices" id="deadline-chips"></div>
+      <div class="app-choices" id="deadline-chips" role="group" aria-label="Return it by when?"></div>
       <div><label class="app-label" for="deadline-date-input">Or pick the date</label>
       <input type="date" class="app-input" id="deadline-date-input"></div>
       <p id="deadline-hint"></p>
-      <div id="owner-field"><span class="app-label">Whose return is it?</span>
-      <div class="app-choices" id="owner-chips"></div></div>
+      <div id="owner-field"><span class="app-label" id="owner-label">Whose return is it?</span>
+      <div class="app-choices" id="owner-chips" role="group" aria-labelledby="owner-label"></div></div>
       <button type="button" class="ui-card setting setting--switch" id="surprise-toggle" aria-pressed="false"><span><b>Keep it a surprise</b><small id="surprise-toggle-hint"></small></span><span class="app-switch" aria-hidden="true"></span></button>
     </div>
     <div class="stack" data-step="trip">
-      <div><span class="app-label">Take with you</span>
-      <div class="app-choices" id="bring-chips"></div></div>
-      <div><span class="app-label">Who's taking it?</span>
-      <div class="app-choices" id="assignee-chips"></div></div>
+      <div><span class="app-label" id="bring-label">Take with you</span>
+      <div class="app-choices" id="bring-chips" role="group" aria-labelledby="bring-label"></div></div>
+      <div><span class="app-label" id="assignee-label">Who's taking it?</span>
+      <div class="app-choices" id="assignee-chips" role="group" aria-labelledby="assignee-label"></div></div>
+    </div>
+    <div class="stack" data-step="back">
+      <div class="app-choices" id="back-chips" role="group" aria-label="What do you get back?"></div>
+      <div id="refund-amount-field"><label class="app-label" for="refund-amount-input">Refund expected, in dollars</label>
+      <input type="number" class="app-input" id="refund-amount-input" inputmode="decimal" step="0.01" min="0"></div>
+    </div>
+    <div class="stack" data-step="handed">
+      <div><label class="app-label" for="returned-on-input">Handed over on</label>
+      <input type="date" class="app-input" id="returned-on-input"></div>
+      <div id="refunded-on-field"><label class="app-label" id="refunded-on-label" for="refunded-on-input"></label>
+      <input type="date" class="app-input" id="refunded-on-input"></div>
     </div>
     <div class="stack" data-step="order">
       <div><label class="app-label" for="order-number-input">Order number</label>
       <input type="text" class="app-input" id="order-number-input" autocomplete="off"></div>
-      <div><label class="app-label" for="refund-amount-input">Refund expected, in dollars</label>
-      <input type="number" class="app-input" id="refund-amount-input" inputmode="decimal" step="0.01" min="0"></div>
       <div><label class="app-label" for="notes-input">Notes</label>
       <textarea class="app-input" id="notes-input" placeholder="Only return the sealer, keep the mattresses"></textarea></div>
     </div>
@@ -168,6 +179,7 @@
   <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
   <div class="page">
   <div><h1 class="app-title" id="detail-item"></h1><p class="lead" id="detail-status"></p><p id="detail-surprise"></p></div>
+  <div id="detail-warning"></div>
   <div id="detail-code"></div>
   <div class="stack" id="detail-actions"></div>
   <dl class="ui-card facts" id="detail-facts"></dl>
@@ -189,12 +201,23 @@
   <div class="page"><h1 class="app-title">Surprises</h1><p id="surprises-text"></p><div class="stack" id="surprises-list"></div></div>
 </section>
 
+<!-- A screenshot shared from the store's app: for a return that is waiting for its code, or for a new one. -->
+<section class="sheet" id="shared-sheet" hidden aria-label="The picture you shared">
+  <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
+  <div class="page"><h1 class="app-title">What is this code for?</h1>
+    <div class="shared-picture" id="shared-picture"></div>
+    <button type="button" class="app-button" data-picture-for="">A new return</button>
+    <h2 class="app-heading">On the list without a code</h2>
+    <div class="ui-card row-list" id="shared-choices"></div>
+  </div>
+</section>
+
 <!-- At the counter: one code at a time, nothing else on screen. -->
 <section class="sheet sheet--focus" id="store-sheet" hidden aria-label="At the counter"><div id="store-content"></div></section>
 
-<div class="ui-toast toast" id="toast" hidden role="status"><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div>
+<div role="status"><div class="ui-toast toast" id="toast" hidden><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div></div>
 
-<script src="qrcode.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="qrcode.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

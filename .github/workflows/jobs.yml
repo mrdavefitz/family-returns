@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the tests also run the version that was live before
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -20,3 +22,13 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Carry out every job
         run: node tests/carry-out-jobs.cjs
+      - name: Two phones at once, no signal and double taps
+        run: |
+          node tests/two-phones.cjs
+          node tests/random-orders.cjs 20
+      - name: Surprises, alerts, the key and hostile emails, and going back to the version before
+        run: node tests/kept-safe.cjs
+      - name: Every kind of store email
+        run: |
+          TZ=UTC node tests/return-emails.cjs
+          TZ=America/Los_Angeles node tests/return-emails.cjs

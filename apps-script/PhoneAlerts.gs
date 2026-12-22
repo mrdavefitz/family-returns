@@ -115,17 +115,13 @@ function savePhoneForAlerts(personName, pushAddress) {
   const cleanName = String(personName || "").trim();
   if (!cleanName) throw new Error("Set this phone's name first.");
   if (!isPushServiceAddress(pushAddress)) throw new Error("That isn't a push address this app knows.");
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
+  withSheetLock(() => {
     const sheet = phonesSheet();
     const existing = readRowsOf(sheet, PHONES_FIELDS).find(row => row.pushAddress === pushAddress);
     const rowValues = [cleanName, pushAddress, new Date().toISOString(), existing ? existing.lastAlertAt : "", existing ? existing.lastResult : ""];
     if (existing) sheet.getRange(existing.rowNumber, 1, 1, rowValues.length).setValues([rowValues]);
     else sheet.getRange(sheet.getLastRow() + 1, 1, 1, rowValues.length).setNumberFormat("@").setValues([rowValues]);
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** Forgets a phone (it turned alerts off, or its push service says the address is gone). */
@@ -153,10 +149,8 @@ function isPushServiceAddress(pushAddress) {
  * added through the app or from Gmail, and every 5 minutes as a backstop. Answers how many returns were alerted.
  */
 function sendAlertsForNewReturns() {
-  const lock = LockService.getScriptLock();
-  // Another run is already doing it: that one will find the new return too.
-  if (!lock.tryLock(25000)) return 0;
-  try {
+  catchUpCalendarReminders();   // the same 5-minute timer keeps the Family calendar right (see CalendarReminders.gs)
+  return withSheetLock(() => {
     const isFirstLook = !openFamilySpreadsheet().getSheetByName(ALERTS_SENT_SHEET_NAME);
     const sentSheet = alertsSentSheet();
     const alreadyConsidered = new Set(readRowsOf(sentSheet, ALERTS_SENT_FIELDS).map(row => row.returnId));
@@ -170,7 +164,8 @@ function sendAlertsForNewReturns() {
       let sentTo = ALREADY_ON_THE_LIST;
       if (!isFirstLook) {
         // Only returns still waiting to go back are news; one already marked returned or kept is not.
-        const people = record.status === "toReturn" ? peopleToAlertAbout(record, phones) : [];
+        const isNews = record.status === "toReturn" || (record.status === "returned" && isStoreWarning(record));
+        const people = isNews ? peopleToAlertAbout(record, phones) : [];
         if (people.length) {
           pokePhones(phones.filter(phone => people.indexOf(phone.person.toLowerCase()) >= 0));
           alertedCount++;
@@ -181,9 +176,91 @@ function sendAlertsForNewReturns() {
     });
     sentSheet.getRange(sentSheet.getLastRow() + 1, 1, rowsToWrite.length, ALERTS_SENT_FIELDS.length).setNumberFormat("@").setValues(rowsToWrite);
     return alertedCount;
-  } finally {
-    lock.releaseLock();
+  });
+}
+
+/*
+ * The "Alerts sent" tab also remembers what was on the list before. A return named there that isn't on the list any
+ * more was deleted by one of you, so neither an old email nor a phone catching up may bring it back.
+ */
+const DELETED = "deleted";
+const DELETED_SURPRISE = "deleted surprise";
+function rememberDeletedReturn(record) {
+  const sheet = alertsSentSheet();
+  readRowsOf(sheet, ALERTS_SENT_FIELDS).filter(row => row.returnId === record.id).reverse().forEach(row => sheet.deleteRow(row.rowNumber));
+  const recognisedBy = JSON.stringify(surpriseMarks(record));
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, ALERTS_SENT_FIELDS.length).setNumberFormat("@").setValues([[record.id, recognisedBy, record.isSurprise ? DELETED_SURPRISE : DELETED, String(Date.now())]]);
+}
+/**
+ * Enough to recognise a deleted return by when the store writes about it again. The words of its name are scrambled,
+ * because everyone who can open the Sheet can read this tab.
+ */
+function surpriseMarks(record) {
+  const words = isPlaceholderName(record.itemName) ? [] : String(record.itemName || "").toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2);
+  const secret = HOUSEHOLD_KEY_IN_CODE || PropertiesService.getScriptProperties().getProperty("HOUSEHOLD_KEY");
+  return {
+    returnNumber: record.storeReturnNumber || "", order: record.orderNumber || "", conversation: record.sourceEmailThreadId || "", store: String(record.storeName || "").toLowerCase(),
+    words: [...new Set(words)].slice(0, 12).map(word => bytesToWebSafeText(toUnsignedBytes(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, secret + word, Utilities.Charset.UTF_8))).slice(0, 8))
+  };
+}
+/** Never on a guess: only a person marks something as a surprise, so another item of the same order or conversation isn't one. */
+function isSameSurprise(deleted, incoming) {
+  const isSame = name => Boolean(deleted[name]) && deleted[name] === incoming[name];
+  if (isSame("returnNumber")) return true;
+  const [fewest, most] = [deleted.words.length, incoming.words.length].sort((first, second) => first - second);
+  const shared = deleted.words.filter(word => incoming.words.indexOf(word) >= 0).length;
+  if (isSame("order") || isSame("conversation")) return !fewest || shared >= fewest / 2;
+  return isSame("store") && most > 0 && shared === most;
+}
+function wasDeleted(returnId) {
+  const sheet = openFamilySpreadsheet().getSheetByName(ALERTS_SENT_SHEET_NAME);
+  return Boolean(sheet) && readRowsOf(sheet, ALERTS_SENT_FIELDS).some(row => row.returnId === returnId) && !findRowNumber(returnsSheet(), returnId);
+}
+/**
+ * "Don't forget to drop it off", or an older email read again, about something you took off the list. Asking the store
+ * for a new return of the same thing is a new return. A store that wants to charge for it is always news (applyStoreEmail).
+ */
+function isAboutDeletedReturn(incoming, email) {
+  const sheet = openFamilySpreadsheet().getSheetByName(ALERTS_SENT_SHEET_NAME);
+  if (!sheet) return false;
+  const marks = surpriseMarks(incoming);
+  return readRowsOf(sheet, ALERTS_SENT_FIELDS).filter(row => row.sentTo === DELETED || row.sentTo === DELETED_SURPRISE).some(row => {
+    const deleted = marksOf(row);
+    if (deleted.returnNumber && marks.returnNumber) return deleted.returnNumber === marks.returnNumber;
+    if (!deleted.order || deleted.order !== marks.order || !(email.isNudge || email.sentAt < Number(row.sentAt))) return false;
+    const fewest = Math.min(deleted.words.length, marks.words.length);
+    return fewest ? deleted.words.filter(word => marks.words.indexOf(word) >= 0).length >= fewest / 2 : deleted.words.length === marks.words.length;
+  });
+}
+/** A return deleted in an older version: its first email, read again, still says what it was. */
+function learnWhatWasDeleted(incoming) {
+  const row = readRowsOf(alertsSentSheet(), ALERTS_SENT_FIELDS).find(candidate => candidate.returnId === incoming.id);
+  if (row && row.sentTo !== DELETED_SURPRISE && !marksOf(row).store) rememberDeletedReturn(Object.assign({}, incoming, { isSurprise: false }));
+}
+/** Rows from before these marks were kept have none. */
+function marksOf(row) {
+  try { return Object.assign({ words: [] }, JSON.parse(row.itemName)); } catch (error) { return { words: [] }; }
+}
+function wasDeletedSurprise(incoming) {
+  const sheet = openFamilySpreadsheet().getSheetByName(ALERTS_SENT_SHEET_NAME);
+  const marks = surpriseMarks(incoming);
+  return Boolean(sheet) && readRowsOf(sheet, ALERTS_SENT_FIELDS).some(row => row.sentTo === DELETED_SURPRISE && isSameSurprise(marksOf(row), marks));
+}
+
+/** The store says it never got a return back: that is news again, whatever the list says about it. */
+function alertAgainAbout(returnId) {
+  try {
+    const sheet = alertsSentSheet();
+    readRowsOf(sheet, ALERTS_SENT_FIELDS).filter(row => row.returnId === returnId).reverse().forEach(row => sheet.deleteRow(row.rowNumber));
+  } catch (error) {
+    console.error("Couldn't alert again: " + error);
   }
+  sendAlertsWithoutFailing();
+}
+
+/** The store is about to charge for it, has, or won't pay for it (see STORE_NEWS in Code.gs). */
+function isStoreWarning(record) {
+  return NEWS_KINDS.warning.test(record.storeNews) || NEWS_KINDS.declined.test(record.storeNews);
 }
 
 /**
@@ -193,7 +270,8 @@ function sendAlertsForNewReturns() {
 function peopleToAlertAbout(record, phones) {
   const lower = text => String(text || "").trim().toLowerCase();
   const owner = lower(record.ownedBy) || lower(record.assignedTo);
-  const addedBy = lower(record.addedBy);
+  // A warning is news even to the person who added it.
+  const addedBy = isStoreWarning(record) ? "" : lower(record.addedBy);
   const peopleWithPhones = [...new Set(phones.map(phone => lower(phone.person)).filter(Boolean))];
   const forPeople = owner ? peopleWithPhones.filter(person => person === owner) : peopleWithPhones;
   return forPeople.filter(person => person !== addedBy);
@@ -283,12 +361,15 @@ function realAlertsFor(personName) {
   const returnsById = {};
   readAllReturns().forEach(record => { returnsById[record.id] = record; });
   return alerts
-    .filter(alert => returnsById[alert.returnId])
+    // It may have become the other person's surprise since the alert went out.
+    .filter(alert => returnsById[alert.returnId] && isVisibleTo(returnsById[alert.returnId], personName))
     .map(alert => {
       const record = returnsById[alert.returnId];
       return {
         returnId: record.id, sentAt: Number(alert.sentAt), itemName: record.itemName, storeName: record.storeName,
-        dropOffPlace: record.dropOffPlace, deadlineDate: record.deadlineDate, addedBy: record.addedBy, isSurprise: record.isSurprise
+        dropOffPlace: record.dropOffPlace, deadlineDate: record.deadlineDate, addedBy: record.addedBy, isSurprise: record.isSurprise,
+        isWarning: isStoreWarning(record), isCharged: / charged you /.test(record.storeNews),
+        isTurnedDown: NEWS_KINDS.declined.test(record.storeNews) && !NEWS_KINDS.warning.test(record.storeNews)
       };
     })
     .sort((first, second) => second.sentAt - first.sentAt);
