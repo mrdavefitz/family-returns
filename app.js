@@ -33,6 +33,7 @@ const STORAGE_KEYS = {
   personName: "family-returns-person-name",  // who uses this phone
   cachedReturns: "family-returns-cached-list", // last list seen, for a fast and offline start
   waitingChanges: "family-returns-waiting-changes", // changes made on this phone that the Sheet hasn't confirmed yet
+  questions: "family-returns-questions",       // unclear store emails this person can answer, from the Sheet
   householdPeople: "family-returns-people",    // everyone in the household, from the Sheet, so each gets a section
   lastSyncedAt: "family-returns-last-synced",  // when the cached list came from the Sheet
   unfinishedReturns: "family-returns-unfinished", // a return somebody was filling in when the app was closed or something else opened
@@ -54,6 +55,7 @@ const applicationState = {
   isLinkOutOfDate: false,   // the Sheet refused this phone's key: only a new connect link helps
   isStorageFull: false,     // the phone couldn't keep the last change, so it only exists while the app is open
   waitingChanges: [],       // see "Changes made on this phone"
+  questions: [],            // see "Unclear emails"
   sheetJoinsChanges: false, // the script behind the Sheet takes a list of changes; it says so with every list
   selectedPlace: null,      // the pile picked at the top of the list; null opens the first one
   tickedSurpriseIds: [],
@@ -245,6 +247,7 @@ async function exchangeWithSheet(isNewest) {
     problem = takeInAnswer(result, sent);
     // Everyone's name, even someone whose returns are all surprises hidden from this phone.
     if (Array.isArray(result.people)) rememberHouseholdPeople(result.people);
+    rememberQuestions(result.questions || []);
     applicationState.hasLoadedOnce = true;
     applicationState.lastSyncedAt = Date.now();
     writeStorage(STORAGE_KEYS.lastSyncedAt, applicationState.lastSyncedAt);
@@ -275,6 +278,7 @@ async function sendToOlderScript(list, changes) {
   const results = [];
   let returns = list.returns;
   for (const change of changes) {
+    if (change.isAnswer) { results.push({}); continue; }
     const latest = returns.find(record => record.id === change.id);
     const others = returns.filter(record => record !== latest);
     results.push({ isGone: !latest && !change.isNew && !change.isDelete });
@@ -303,6 +307,7 @@ function rememberHouseholdPeople(people) {
      { changeId, id, by, madeAt, changes, times, notesBefore, statusBefore }   some cells of a return, and what this phone saw before
      { changeId, id, by, madeAt, isNew, changes }                              a return added on this phone
      { changeId, id, by, madeAt, isDelete }
+     { changeId, id, by, madeAt, isAnswer, answer }                            an answer about an unclear email; id is the question's
    ========================================================================= */
 /** Cells that only make sense together, so they always change together. Each group goes by its first name. The same list is in Code.gs. */
 const CELL_GROUPS = [
@@ -952,6 +957,76 @@ function pilesToReturn() {
   return piles.sort((first, second) => rank(first) - rank(second) || second.records.length - first.records.length);
 }
 function selectedPile(piles) { return piles.find(pile => pile.place === applicationState.selectedPlace) || piles[0]; }
+/* ---------- Unclear emails ----------
+   A store email that doesn't say plainly what happened is a question for the person it came to (see "Questions about unclear
+   emails" in apps-script/Code.gs). The questions are one more choice after the stores, so they never stand in the way of
+   the next drop-off. An answer waits on this phone like any other change. */
+const QUESTIONS_PLACE = "?unclear-emails";
+function rememberQuestions(questions) {
+  applicationState.questions = questions;
+  writeStorage(STORAGE_KEYS.questions, questions);
+}
+/** The returns a question can still be about, as this phone has them now. */
+function returnsAskedAbout(question) {
+  const canBe = question.kind === "money" ? [STATUS.returned] : question.about === "droppedOff" ? [STATUS.toReturn] : [STATUS.toReturn, STATUS.returned];
+  return question.returnIds.map(recordById).filter(record => record && canBe.includes(record.status));
+}
+/** What is still to answer, oldest first. An answer that waits for signal counts. */
+function openQuestions() {
+  if (applicationState.isShowingExamples) return [];
+  return applicationState.questions.filter(question => {
+    const answers = applicationState.waitingChanges.filter(change => change.isAnswer && change.id === question.id);
+    if (answers.length && answers[answers.length - 1].answer) return false;
+    return question.kind === "new" || returnsAskedAbout(question).length > 0;
+  });
+}
+/** Which of these it is about. Two with the same name are told apart by amount and last day. */
+function choicesHtml(question, records) {
+  const isAlone = (textOf, record) => records.filter(other => textOf(other) === textOf(record)).length === 1;
+  const withAmount = record => [listName(record), formatMoney(record.refundAmount)].filter(Boolean).join(", ");
+  const withDay = record => withAmount(record) + (record.deadlineDate ? ", due " + friendlyDate(record.deadlineDate) : "");
+  return records.map(record => answerButtonHtml(question, record.id, isAlone(listName, record) ? listName(record) : isAlone(withAmount, record) ? withAmount(record) : withDay(record))).join("");
+}
+function answerButtonHtml(question, answer, label) {
+  return '<button type="button" class="app-button" data-answer="' + escapeHtml(answer) + '" data-question="' + escapeHtml(question.id) + '">' + escapeHtml(label) + "</button>";
+}
+const WHICH_ONE = { droppedOff: "Which one did you drop off?", received: "Which one did the store get back?", refunded: "Which one was this refund for?", declined: "Which one did the store turn down?" };
+function questionHtml(question) {
+  const records = returnsAskedAbout(question);
+  const isOne = question.kind === "money" && records.length === 1;
+  const title = isOne ? "Did the money for " + nameInSentence(records[0]) + " come back?" : question.kind === "money" ? "Did the money for one of these come back?"
+    : question.kind === "which" ? WHICH_ONE[question.about] : "Is this something to send back?";
+  const answers = isOne ? answerButtonHtml(question, records[0].id, "Yes, the refund arrived") + answerButtonHtml(question, "notYet", "Not yet") + answerButtonHtml(question, "charged", "No, they charged me")
+    : question.kind === "money" ? choicesHtml(question, records) + answerButtonHtml(question, "notYet", "Not yet")
+    : question.kind === "which" ? choicesHtml(question, records) + answerButtonHtml(question, "none", "None of these")
+    : answerButtonHtml(question, "add", "Yes, add it to the list") + answerButtonHtml(question, "ignore", "No, ignore this email");
+  return '<div class="ui-card"><h2 class="app-heading">' + escapeHtml(title) + "</h2><p>" + escapeHtml((question.storeName || "The store") + " wrote on " + friendlyDate(question.sentOn) + ":") + "</p><p><b>\"" + escapeHtml(question.sentence) + '"</b></p>' + answers + "</div>" +
+    (question.emailCopyFileId ? '<button type="button" class="app-button" data-question-email="' + escapeHtml(question.id) + '">Open the email</button>' : "");
+}
+function answerQuestion(questionId, answer) {
+  // The next question comes up in the same place, right under the finger.
+  const question = openQuestions().find(candidate => candidate.id === questionId);
+  if (!question || isAccidentalSecondTap("answer")) return;
+  const record = recordById(answer);
+  if (question.kind === "money" && record) markRefundArrived(record.id);
+  else {
+    const say = { notYet: "OK, still waiting for the money", charged: "Noted. Show the store your receipt.", none: "OK, none of these", add: "Adding it to the list", ignore: "Email ignored" };
+    const undo = () => {
+      if (!applicationState.questions.includes(question)) rememberQuestions([question, ...applicationState.questions.filter(other => other.id !== question.id)]);
+      sendAnswer(question, "");
+    };
+    showToast(record ? "Noted for " + nameInSentence(record) : say[answer], answer === "add" ? undefined : { label: "Undo", run: undo });
+    sendAnswer(question, answer);
+  }
+  if (!openQuestions().length) applicationState.selectedPlace = null;
+  renderReturnPlace();
+  window.scrollTo(0, 0);
+  focusHeading(elementById("place-return"));
+}
+function sendAnswer(question, answer) {
+  return sendOrKeep([{ id: question.id, by: applicationState.personName, madeAt: Date.now(), isAnswer: true, answer }]);
+}
+
 function pickPlace(place) {
   applicationState.selectedPlace = place;
   renderReturnPlace();
@@ -1072,8 +1147,12 @@ function renderPile(piles, isLoading) {
   // The main number counts everything still to go back, surprises too.
   const total = piles.reduce((sum, { records }) => sum + records.length, 0);
   title.textContent = isLoading ? "To return" : total ? total + " to return" : "Nothing to return";
-  picker.hidden = !piles.length;
-  if (!piles.length) {
+  const questions = isLoading ? [] : openQuestions();
+  // With nothing to drop off, an unclear email is what comes next.
+  const isAsking = questions.length > 0 && (applicationState.selectedPlace === QUESTIONS_PLACE || !piles.length);
+  picker.hidden = !piles.length && !questions.length;
+  const questionsTile = questions.length ? '<button type="button" data-pick-place="' + QUESTIONS_PLACE + '" aria-pressed="' + isAsking + '"><span>Unclear email<small>' + questions.length + " to answer</small></span></button>" : "";
+  if (!piles.length && !isAsking) {
     setHtml(picker, "");
     setHtml(elementById("pile-button"), "");
     setHtml(list, isLoading ? loadingCardHtml()
@@ -1081,12 +1160,17 @@ function renderPile(piles, isLoading) {
         '<button type="button" class="app-button app-button--next" data-go-place="add">Add a return</button></div>');
     return;
   }
-  const pile = selectedPile(piles);
+  const pile = isAsking ? {} : selectedPile(piles);
   setHtml(picker, piles.map(({ place, records }) => {
     const late = records.filter(isLate).length;
     const soon = records.filter(record => isUrgent(record) && !isLate(record)).length;
     return '<button type="button" data-pick-place="' + escapeHtml(place) + '" aria-pressed="' + (place === pile.place) + '"><span>' + escapeHtml(place === NO_PLACE ? "No store" : place) + "<small>" + records.length + (records.some(storeWarningOf) ? ", store warning" : soon ? ", " + soon + " due soon" : late ? ", " + late + " late" : " to return") + "</small></span></button>";
-  }).join(""));
+  }).join("") + questionsTile);
+  if (isAsking) {
+    setHtml(elementById("pile-button"), "");
+    setHtml(list, questionHtml(questions[0]));
+    return;
+  }
 
   const commonDate = sharedDate(pile.records);
   const canTick = pile.place !== NO_PLACE && pile.records.length > 1;
@@ -1148,6 +1232,7 @@ function renderReturnPlace() {
 function storeWarningNoticeHtml(record) {
   const store = record.storeName || "The store";
   const text = isTurnedDown(record) ? store + " turned down " + nameInSentence(record) + ", so no money is coming."
+    : !saysItNeverCame(record) ? store + " charged you for " + nameInSentence(record) + "."
     : store + " says it never got " + nameInSentence(record) + " back, and " + (isCharged(record) ? "charged you for it." : "will charge you for it.");
   return '<div class="app-notice app-notice--fault"><p>' + escapeHtml(text) + '</p><button type="button" class="app-button" data-open-return="' + escapeHtml(record.id) + '"' + aboutItem("See what to do", record) + ">See what to do</button></div>";
 }
@@ -1188,7 +1273,7 @@ function refundCardHtml(record, isNextStep) {
   const warning = storeWarningOf(record);
   return '<div class="ui-card refund' + (warning ? " refund--missing" : isWaitingLong ? " refund--late" : "") + '"><button type="button" class="app-row" data-open-return="' + escapeHtml(record.id) + '"><span><b>' + escapeHtml(listName(record)) + "</b>" +
     "<small>" + escapeHtml((isMoneylessSwap(record) ? "Swap, no money back, from " : record.refundAmount ? formatMoney(record.refundAmount) + " back from " : "From ") + (record.storeName || "the store") + (ownerOf(record) && !isMe(ownerOf(record)) ? ", " + ownerOf(record) + "'s" : "")) + "</small>" +
-    (warning ? '<small class="app-late">' + (isCharged(record) ? "The store charged you, it says it never got this" : isTurnedDown(record) ? "The store turned this down, no money is coming" : "The store says it never got this") + "</small>" : "<small>" + escapeHtml(returnedText(record)) + (isWaitingLong ? ". Late, check the card" : "") + "</small>") + (unclear ? '<small class="app-warn">' + escapeHtml(unclear) + "</small>" : "") + "</span></button>" +
+    (warning ? '<small class="app-late">' + (!isTurnedDown(record) && !saysItNeverCame(record) ? "The store charged you for this" : isCharged(record) ? "The store charged you, it says it never got this" : isTurnedDown(record) ? "The store turned this down, no money is coming" : "The store says it never got this") + "</small>" : "<small>" + escapeHtml(returnedText(record)) + (isWaitingLong ? ". Late, check the card" : "") + "</small>") + (unclear ? '<small class="app-warn">' + escapeHtml(unclear) + "</small>" : "") + "</span></button>" +
     '<div class="refund__do"><button type="button" class="app-button' + (isNextStep ? " app-button--next" : "") + '" data-refund-arrived="' + escapeHtml(record.id) + '"' + aboutItem(finishedLabel(record), record) + ">" + finishedLabel(record) + "</button></div></div>";
 }
 function finishedRowHtml(record) {
@@ -1267,6 +1352,8 @@ document.addEventListener("click", event => {
   else if (data.showCodes) openStoreQueue(data.showCodes.split(","), data.placeLabel);
   else if ("openSurprises" in data) openScreen("surprises-sheet");
   else if (data.pickPlace) pickPlace(data.pickPlace);
+  else if (data.answer) answerQuestion(data.question, data.answer);
+  else if (data.questionEmail) openEmailCopy(applicationState.questions.find(question => question.id === data.questionEmail));
   else if (data.editStep) openAddSheet(recordById(data.returnId), data.editStep);
   else if ("refresh" in data) refreshNow();
   else if ("newLink" in data) openConnectSheet("renew");
@@ -1451,8 +1538,8 @@ function showConnectWarning(text) {
 function isAnotherList(connection) { return Boolean(applicationState.connection) && applicationState.connection.scriptUrl !== connection.scriptUrl; }
 /** Everything this phone remembers about the list it was connected to. */
 function forgetList() {
-  [STORAGE_KEYS.cachedReturns, STORAGE_KEYS.waitingChanges, STORAGE_KEYS.unfinishedReturns, STORAGE_KEYS.seenRefundNews, STORAGE_KEYS.householdPeople, STORAGE_KEYS.lastSyncedAt, STORAGE_KEYS.tickedSurprises].forEach(key => writeStorage(key, null));
-  Object.assign(applicationState, { waitingChanges: [], unfinishedDrafts: [], seenRefundNews: [], tickedSurpriseIds: [], selectedPlace: null, returnRecords: [], householdPeople: [], isShowingExamples: false, hasLoadedOnce: false, lastSyncedAt: 0 });
+  [STORAGE_KEYS.cachedReturns, STORAGE_KEYS.waitingChanges, STORAGE_KEYS.unfinishedReturns, STORAGE_KEYS.seenRefundNews, STORAGE_KEYS.householdPeople, STORAGE_KEYS.lastSyncedAt, STORAGE_KEYS.tickedSurprises, STORAGE_KEYS.questions].forEach(key => writeStorage(key, null));
+  Object.assign(applicationState, { waitingChanges: [], questions: [], unfinishedDrafts: [], seenRefundNews: [], tickedSurpriseIds: [], selectedPlace: null, returnRecords: [], householdPeople: [], isShowingExamples: false, hasLoadedOnce: false, lastSyncedAt: 0 });
   applicationState.pictureUrls = {};
   picturesWithEdge.clear();
   pictureStore.clear();
@@ -1560,6 +1647,7 @@ function useName(name) {
     applicationState.returnRecords = applicationState.returnRecords.filter(record => !record.isSurprise || isSamePerson(ownerOf(record), name));
     writeStorage(STORAGE_KEYS.cachedReturns, applicationState.returnRecords);
   }
+  rememberQuestions([]);
   updateAlertsAfterNameChange().catch(() => { /* tried again next time the app starts */ });
   renderAlertsToggle();
   goBack();
@@ -2140,6 +2228,8 @@ function handedOverToday(record) {
 /** What the store said by email, newest first (see NEWS_KINDS in Code.gs). */
 function storeNewsOf(record) { return String(record.storeNews || "").split("\n").filter(Boolean); }
 function isCharged(record) { return / charged you /.test(storeWarningOf(record)); }
+/** Not when only you said that you were charged: then nobody knows why. */
+function saysItNeverCame(record) { return / it (?:hasn't got|never got) this back/.test(storeWarningOf(record)); }
 function isTurnedDown(record) { return / turned this return down/.test(storeWarningOf(record)); }
 
 function renderDetail() {
@@ -2481,7 +2571,7 @@ const HELP_STEPS = [
   { title: "Adding a return", text: ["Take a screenshot of the code in the store's app. In the screenshot preview tap Share, then Returns.", "Or tap Add in the menu and choose the picture."] },
   { title: "Boxing things up", text: ["Tap Box up next to anything that needs a box. Write down how you'll know the box, then tap Boxed and ready. The other phone sees it too.", "At the counter the box is named above its code."] },
   { title: "At the store", text: ["Pick the store at the top of To return. Tick what you're taking, or leave everything unticked to take the whole pile. The other phone shows what you've ticked.", "At the counter tap Show codes. Each code shows big, one at a time. Tap Returned after each one. It works with no signal, and the list catches up later.", "Something you handed over stays on the list until tomorrow with an Undo button."] },
-  { title: "When the refund lands", text: ["When the store emails that it paid, the return moves to Finished by itself. If no email comes, open Refunds and tap Refund arrived.", "After 10 days without a refund, the app says it's late.", "Getting a new one instead of the money? Open the return, tap Edit, then You get back."] },
+  { title: "When the refund lands", text: ["When the store emails that it paid, the return moves to Finished by itself. If no email comes, open Refunds and tap Refund arrived.", "After 10 days without a refund, the app says it's late.", "Getting a new one instead of the money? Open the return, tap Edit, then You get back.", "When a store's email isn't clear, Unclear email shows up after your stores. One tap answers it."] },
   { title: "Reminders", text: ["Returns in your store emails are added by themselves within a few minutes. When a store says it never got something back, the first screen warns you and says what to do.", "Each deadline goes on the Family Google Calendar, two days early."] }
 ];
 elementById("setup-steps").innerHTML = HELP_STEPS.map(step => '<details class="app-fold"><summary>' + escapeHtml(step.title) + '</summary><div class="fold-body">' + step.text.map(line => "<p>" + escapeHtml(line) + "</p>").join("") + "</div></details>").join("");
@@ -2788,6 +2878,7 @@ function start() {
   applicationState.returnRecords = readStorage(STORAGE_KEYS.cachedReturns, []);
   applicationState.waitingChanges = readStorage(STORAGE_KEYS.waitingChanges, []);
   applicationState.householdPeople = readStorage(STORAGE_KEYS.householdPeople, []);
+  applicationState.questions = readStorage(STORAGE_KEYS.questions, []);
   applicationState.lastSyncedAt = readStorage(STORAGE_KEYS.lastSyncedAt, 0);
   applicationState.unfinishedDrafts = readStorage(STORAGE_KEYS.unfinishedReturns, []);
   applicationState.seenRefundNews = readStorage(STORAGE_KEYS.seenRefundNews, []);

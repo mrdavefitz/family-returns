@@ -5,12 +5,14 @@
  *   - A return was started: it goes on the Returns tab straight away, with the QR code picture when the email has one.
  *   - It was dropped off, received or refunded: the return on the list moves on by itself.
  *   - The store says it hasn't got it back, or has charged for it: the return comes back with that warning on it.
+ *   - Nobody can tell what the email means: the app asks its owner, with one tap to answer.
  * Both phones show it within 30 seconds.
  *
  * An email is understood in two steps. First, what does each sentence say: did something happen, will or may it happen,
  * or did it not happen ("We received your return", "once we receive your return", "we haven't received your return")?
  * Then, what proves that it is about one of your purchases: an order number, a return number, a product, a label or a
- * code. Without proof nothing is added, whatever the words are. Which return on the list it moves is up to Code.gs.
+ * code. Without proof nothing is added, whatever the words are. Which return on the list it moves is up to Code.gs. An
+ * email that is about a return but doesn't say plainly what happened goes to Code.gs too, which asks you in the app.
  *
  * - Gmail is only ever READ. The script asks Google for read-only Gmail access (see appsscript.json), so it
  *   could not send, label, archive or delete mail even if it tried.
@@ -450,8 +452,55 @@ function readReturnEmail(email) {
     isNudge: /\b(?:reminder|don't forget|do not forget|resent|again|expir\w+|still)\b/i.test(subject.replace(/\u2019/g, "'"))
   });
   facts.canBeAdded = isClearlyAReturn(facts, understood, email.storeName);
-  return facts;
+  return Object.assign(facts, whatToAskAbout(facts, understood, text, email.storeName));
 }
+
+/* An email that doesn't say plainly what happened isn't guessed at, and isn't dropped either: Code.gs can ask the person
+   whose Gmail it came to (see "Questions about unclear emails" there). Being asked too often is worse than being asked too
+   little, so an email is only worth a question for the reasons here. */
+const MONEY_WORDS = /\b(?:refund\w*|reimburs\w*|credit(?:s|ed)?|money|charge[ds]?|paid|payments?)\b(?! cards?\b)/i;
+/** Something is, was or has been: a sentence, not a heading like "Refund method". */
+const IS_A_STATEMENT = /\b(?:is|are|was|were|has|have|had|been|we|you)\b|'(?:ve|s|re)\b/i;
+/** A button or a link: "View your refund status". */
+const IS_A_BUTTON = /^\W*(?:view|see|check|track|click|tap|learn|visit|manage|find|read|go|print|get|contact|call|chat|download|start|shop|unsubscribe|if|how|what|when|why|need|questions?)\b/i;
+const ASKS_YOUR_OPINION = /\b(?:survey|feedback|reviews?|rate|rating|opinion|how (?:was|did|are|is)|tell us)\b/i;
+/** "Your order was shipped back in May" isn't about a return; "Update on your return" is. */
+const ABOUT_ONE_RETURN = /\breturn(?:s|ed|ing)?\b|\bRMA\b|\bexchange\b|\bsen[dt]\b.{0,30}\bback\b/i;
+/**
+ * What an unclear email may be about, with the sentence to show next to the question:
+ *   isMoneyUnclear   it says something about money, but not whether a refund came
+ *   mayBeNewReturn   it is about a return, but nothing proves that something has to go back
+ */
+function whatToAskAbout(facts, understood, text, storeName) {
+  const sentences = plainSentencesOf(text);
+  const isStatement = sentence => sentence.length < 400 && sentence.split(" ").length > 3 && IS_A_STATEMENT.test(sentence) && !IS_A_BUTTON.test(sentence) && !/\?["')\s]*$/.test(sentence) && !RULE_OR_REASON.test(sentence) && !ABOUT_EVERY_ORDER.test(sentence);
+  const saysNothingClear = sentence => {
+    const says = whatSentencesSay([sentence]);
+    return !NOT_YET.test(sentence) && !NOT_AT_ALL.test(sentence) && !/\bif\b/i.test(sentence) && !IS_FEE.test(sentence) && !Object.keys(says.refunded).length && !says.charge.maybe;
+  };
+  const aboutMoney = facts.kind || facts.isOtherRefund ? "" : sentences.find(sentence => MONEY_WORDS.test(sentence) && isStatement(sentence) && saysNothingClear(sentence));
+  const title = understood.title.replace(ANOTHER_KIND_OF_RETURN, " ");
+  const isKnownStore = Object.keys(STORES_BY_SENDER_DOMAIN).some(domain => STORES_BY_SENDER_DOMAIN[domain] === storeName);
+  const either = (name, how) => Boolean(understood.titleSays[name][how] || understood.bodySays[name][how]);
+  const isSettled = either("declined", "yes") || either("calledOff", "yes") || either("started", "not") || either("keepsIt", "yes") || either("refunded", "yes") || either("received", "yes") || either("droppedOff", "yes");
+  const isSomethingElse = IS_SELLING.test(facts.subject) || sentences.some(sentence => IS_SELLING.test(sentence)) || ASKS_YOUR_OPINION.test(facts.subject) || ABOUT_EVERY_ORDER.test(title) || isExchange(understood.title) || facts.isOtherRefund || facts.isForwarded
+    || (!isKnownStore && NOT_A_SHOP.test([storeName, facts.subject].concat(understood.sentences.slice(0, 20)).join("\n")));
+  const isStartedWithoutProof = facts.kind === "started" && !facts.canBeAdded && isKnownStore;
+  // "Order 1001" is too little to act on, but enough to ask.
+  const shortOrder = /\border\s+#?(\d{3,})\b/i.exec(facts.subject + "\n" + text);
+  const orderNumber = facts.orderNumber || (shortOrder ? shortOrder[1] : "");
+  const mayBeNewReturn = ABOUT_ONE_RETURN.test(title) && !isSettled && !isSomethingElse && (isStartedWithoutProof || (!facts.kind && Boolean(orderNumber || facts.storeReturnNumber)));
+  const shown = aboutMoney || sentences.find(sentence => isStatement(sentence) && /\b(?:returns?|request|exchange|RMA|refund)\b/i.test(sentence)) || facts.subject;
+  return { isMoneyUnclear: Boolean(aboutMoney), mayBeNewReturn: mayBeNewReturn, sentenceToShow: shortSentence(shown), orderNumber: mayBeNewReturn ? orderNumber : facts.orderNumber };
+}
+/** The sentence to show with "Which one was it?": the one that says what happened. */
+function sentenceThatSays(kind, subject, text) {
+  return shortSentence(plainSentencesOf(text).find(sentence => EMAIL_EVENTS[kind] && whatSentencesSay([sentence])[kind].yes) || subject);
+}
+function plainSentencesOf(text) {
+  return String(text || "").split(OTHER_PRODUCTS)[0].replace(/[\u2018\u2019`]/g, "'").split(/\n+|(?<=[.!?])\s+/).map(sentence => sentence.trim()).filter(Boolean).slice(0, 1500);
+}
+function shortSentence(sentence) { return sentence.length > 160 ? sentence.slice(0, 157).replace(/\s+\S*$/, "") + "..." : sentence; }
 
 /**
  * Is there proof that something you bought has to go back? Words alone never are: a school, a tax office and a car rental use
@@ -488,7 +537,8 @@ function returnFromMessage(message) {
   const firstSender = isForwardedSubject(headers.subject) ? /^\s*\**from:\**\s*(.+)$/im.exec(html ? htmlToText(html.replace(/&lt;/g, "(").replace(/&gt;/g, ")")).replace(/\(\s*([^\s()]+@[^\s()]+)\s*\)/g, "<$1>") : text) : null;
   const storeName = storeFromSender(firstSender ? firstSender[1] : headers.from || "");
   const email = readReturnEmail({ subject: headers.subject, storeName: storeName, html: html, text: text, sentAt: Number(message.internalDate) });
-  if (!email.kind || (email.kind === "started" && !email.canBeAdded)) return null;
+  const isClear = Boolean(email.kind) && (email.kind !== "started" || email.canBeAdded);
+  if (!isClear && !email.isMoneyUnclear && !email.mayBeNewReturn) return null;
   const now = Date.now();
 
   return {
@@ -693,7 +743,7 @@ function storeFromSender(fromHeader) {
 }
 
 /** A line that is about the order, not the name of a product. */
-const NOT_A_NAME = /^(?:(?:your|the|this|our|a|an)\s+(?:[\w-]+\s+)?(?:returns?|refund|order|purchase|items?|equipment|exchange|package|account)\b|(?:qty|quantity|order|returns?(?: by| to| code| label)?|(?:estimated |total )?refund|tracking|image|view|reason|sku|size|colou?r|items?|total|subtotal|price|drop.?off|print|by|at|to|if|for|please|we|you|once)\b(?:[ :#]|$)|[$\d.,\s%#-]+$|https?:)/i;
+const NOT_A_NAME = /^(?:(?:your|the|this|our|a|an)\s+(?:[\w-]+\s+)?(?:returns?|refund|order|purchase|items?|equipment|exchange|package|account)\b|(?:qty|quantity|order|returns?(?: by| to| code| label)?|(?:estimated |total )?refund|tracking|image|view|reason|sku|size|colou?r|items?|total|subtotal|price|drop.?off|print|by|at|to|if|for|please|we|you|once)\b(?:[ :#]|$)|(?:your\s+)?(?:visa|mastercard|amex|american express|discover|debit card|credit card|gift card|paypal)\b.*(?:\bending\b|\d{4}$)|[$\d.,\s%#-]+$|https?:)/i;
 /** What stands above the list of what goes back. Some have the first name on the same line. */
 const ITEMS_HEADING = /^(?:.*\byou(?:'re| are) (?:returning|sending back)|(?:\d+ )?items?(?:\(s\))? (?:to be |being )?(?:returned|refunded|to return|to send back|in (?:this|your) return(?: request)?)|(?:returned?|refunded) items?(?:\(s\))?|products? (?:returned|refunded|to return|being returned|in this return)|expected but not received)\s*(?::\s*(?:\d+\s*$)?|\d+\s*$|$)\s*(.*)$/i;
 const ITEMS_END = /^(?:sub)?total\b|^(?:estimated |total )?refund\b|^instructions\b|^return (?:code|label|instructions|method)\b|^cancel return\b|^expected and received\b/i;
