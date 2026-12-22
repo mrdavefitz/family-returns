@@ -13,6 +13,8 @@ These rules are binding for every screen in this app. The full standard with pic
 - **W5.** Before changing any existing screen, show Dave a before-and-after render and wait for approval.
 - **W6.** Use real entities and data. Never invent ids. Anything sample is labelled sample.
 - **W7.** Run `/ui-spec-check` before calling UI work done. List anything you couldn't meet.
+- **W8.** A design Dave approved stays until Dave replaces it. If a rule, a release or a rebuild would remove or change one, name it, show the before and after, and wait for approval. That includes a design approved after your work began.
+- **W9.** Before rebuilding or releasing an app's screens, look at the latest `main`, the open branches and the open pull requests in its repo. If someone else is working on the same screens, settle on one version for Dave to choose, not two.
 
 ## Colour — 60 · 30 · 10
 

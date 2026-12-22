@@ -4,10 +4,10 @@ title: An app colour: tinted hero and people marks
 app: return-center
 spec_version: 3.0.0
 date: 2026-12-08
-status: submitted
+status: rejected
 kind: rule-change
 rules_affected: C2, C6, icon tiles table (§ v2 → v3)
-decision:
+decision: rejected by Dave 2026-12-22. Packing colours are enough; violet marks "needs a box and a label" (C8)
 ---
 
 # P-0002 · An app colour: tinted hero and people marks

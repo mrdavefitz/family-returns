@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.8.0 — 2026-12-22
+- New rule W8: a design Dave approved stays until Dave replaces it. Anything that would remove or change one is shown as a before and after first.
+- New rule W9: look for other work on the same screens before rebuilding or releasing them.
+- New app rule D3: test with a list the size and shape of the family's real one.
+- Every release now says what it takes away, and the self-test refuses one that doesn't.
+- Takes away: nothing. No component, colour or token changes.
+
+## 3.7.1 — 2026-12-22
+- App rule J2: the first screen's title may say how many are left ("15 to return"). Approved by Dave with the combined Return Center. Nothing else may sit above the next step.
+
 ## 3.7.0 — 2026-12-21
 - New component `.ui-group`: a grouped list shows its levels with colour and indentation (P-0001, from Return Center). Three group colours (`.ui-group--1` to `--3`) and a neutral one. New rule C8; C5 and C6 allow it.
 - Teal, amber and red keep their meanings and are never group colours.
