@@ -2047,10 +2047,12 @@ async function saveDraft() {
     if (draft.isEditing && !recordById(draft.id)) { closeAllScreens(() => showToast("Not saved: " + goneText)); return; }
     const wasEditing = draft.isEditing;
     const addScreens = openScreens.filter(screen => screen.sheetId === "add-sheet").length;
+    // Deleted on the other phone before this was done: the list has just said so, and "Added" would be wrong.
+    const isGoneAlready = !recordById(draft.id);
     const sayDone = () => showToast((wasEditing ? "Saved." : "Added.") + (wasEditing && isSent && !applicationState.isShowingExamples ? "" : savedWhereText(isSent, isDraftSurprise(draft))));
     // An edit goes back to where it was opened from. A new return shows on the list.
     if (wasEditing) goBackSteps(addScreens, () => { renderEverythingOpen(); sayDone(); });
-    else { applicationState.selectedPlace = placeOfRecord(draft); closeAllScreens(() => { goToPlace("return"); renderReturnPlace(); sayDone(); }); }
+    else { applicationState.selectedPlace = placeOfRecord(draft); closeAllScreens(() => { goToPlace("return"); renderReturnPlace(); if (!isGoneAlready) sayDone(); }); }
   } catch (error) {
     showAddWarning("Couldn't save: " + (error.message || "please try again") + ".");
   } finally {
