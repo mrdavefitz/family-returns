@@ -5,7 +5,12 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { min-width: 0; }
-body { overflow-x: clip; }
+/* A long link or number in a note breaks instead of running off the screen. */
+body { overflow-x: clip; overflow-wrap: break-word; }
+/* What the keyboard reaches is never under the menu, the bar at the top or the buttons at the bottom. */
+html { scroll-padding-bottom: calc(var(--menu-height) + var(--space-16)); }
+.sheet { scroll-padding: calc(var(--space-48) + var(--space-32)) 0 calc(var(--menu-height) + var(--space-16)); }
+.sheet--focus { scroll-padding-bottom: calc(var(--space-48) * 3); }
 p { margin: 0; }
 
 /* ---- Pages. Places scroll with the page; the menu stays put. ---- */
@@ -13,7 +18,7 @@ p { margin: 0; }
 /* Room to scroll the last thing clear of the menu. */
 .place .page::after, .sheet:not(.sheet--focus, .sheet--full) .page::after { content: ""; flex: none; height: calc(var(--menu-height) + env(safe-area-inset-bottom, 0px)); }
 .stack, .return-columns { display: flex; flex-direction: column; gap: var(--space-16); }
-.stack:empty, #refund-notice:empty, #pile-button:empty, #detail-code:empty, #detail-receipt:empty, #detail-surprise:empty { display: none; }
+.stack:empty, #pile-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-warning:empty { display: none; }
 .button-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .below { margin-top: var(--space-8); }
 .lead { font-size: 17px; margin-top: var(--space-8); }
@@ -59,7 +64,7 @@ p { margin: 0; }
 /* The pile's one button stays just above the menu, however long the pile is. */
 #pile-button { position: fixed; z-index: 5; inset: auto 0 calc(var(--menu-height) + env(safe-area-inset-bottom, 0px)) 0; background: var(--ground); display: grid; padding: var(--space-8) var(--space-16); }
 #place-return .page::after { height: calc(var(--menu-height) + 72px + env(safe-area-inset-bottom, 0px)); }
-#place-return:not([hidden]) ~ .toast { bottom: calc(var(--menu-height) + 80px + env(safe-area-inset-bottom, 0px)); }
+body:has(#place-return:not([hidden])) .toast { bottom: calc(var(--menu-height) + 80px + env(safe-area-inset-bottom, 0px)); }
 
 /* ---- Lists ---- */
 .row-list, .fold-list, .settings-list { padding: 0; gap: 0; }
@@ -71,6 +76,8 @@ p { margin: 0; }
 .refund > .app-row { padding-top: var(--space-16); }
 .refund__do { padding: 0 var(--space-16) var(--space-16); display: grid; }
 .refund--late { background: var(--caution-tint); }
+.refund--missing { background: var(--fault-tint); }
+.refund--late .app-button:not(.app-button--next), .refund--missing .app-button { background: var(--action-soft-on-tint); }
 .refund--late small { color: var(--caution-deep); font-weight: 600; }
 .app-fold.ui-card { padding: 0; gap: 0; display: block; }
 .fold-body { display: flex; flex-direction: column; gap: var(--space-16); padding: 0 var(--space-16) var(--space-16); }
@@ -102,20 +109,26 @@ p { margin: 0; }
 .bottom-bar { position: sticky; bottom: 0; background: var(--ground); }
 .bottom-bar__inner { box-sizing: border-box; max-width: 640px; margin-inline: auto; display: grid; gap: var(--space-8); padding: var(--space-8) var(--space-16) calc(var(--space-16) + env(safe-area-inset-bottom, 0px)); }
 textarea.app-input { min-height: 96px; resize: vertical; }
+.app-input[aria-invalid="true"] { background: var(--fault-tint); }
 .preview { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--space-16); align-items: center; }
 .thumb { width: 112px; height: 112px; display: grid; place-items: center; font-size: 14px; color: var(--ink-muted); }
 .thumb img, .thumb svg { width: 100%; height: 100%; object-fit: contain; }
+
+.app-choices button, .app-button { overflow-wrap: anywhere; }
+.shared-picture img { display: block; max-width: 100%; max-height: 24svh; border-radius: var(--radius-8); }
 
 /* ---- One return ---- */
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-8) var(--space-16); margin: 0; }
 .facts:empty { display: none; }
 .facts dt { color: var(--ink-muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
-/* The code keeps its own white edge (QR) or white canvas (pictures), so it scans on any card, day or night. */
+/* The code keeps its own white edge (a picture gets one, see withWhiteEdge in app.js), so it scans on any card, day or night. */
 .code-panel { align-items: center; justify-content: center; }
 .code-panel img, .code-panel svg { max-width: 100%; max-height: 44svh; display: block; border-radius: var(--radius-8); }
 .code-panel svg { width: min(100%, 44svh); height: auto; }
 .code-panel img { width: 100%; height: auto; object-fit: contain; }
+/* A whole screenshot is tall: shrunk to fit, the code in it would be too small to scan. */
+.code-panel img.whole-picture { max-height: none; }
 .big-text { font: 500 26px/1.25 var(--font-mono); text-align: center; overflow-wrap: anywhere; padding: var(--space-16) var(--space-8); }
 .big-text.words { font-family: var(--font-sans); }
 .email-frame { display: block; width: 100%; height: calc(100svh - 260px); min-height: 320px; border: 0; border-radius: var(--radius-16); box-shadow: var(--shadow-raised); }
@@ -135,6 +148,18 @@ body.is-focused .toast { bottom: calc(96px + var(--space-16) + env(safe-area-ins
 body.is-full .app-menu { display: none; }
 @media (max-width: 899px) { body.is-focused .app-menu { display: none; } }
 
+/* ---- Very large text or a very narrow phone: labels go above their values and nothing sits side by side. ---- */
+@media (max-width: 300px) {
+  :root { --menu-height: 136px; }
+  .app-menu { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts, .preview, .store-buttons { grid-template-columns: minmax(0, 1fr); }
+  .facts dd { margin-bottom: var(--space-8); }
+  .setting:not(.setting--switch) { flex-wrap: wrap; }
+  .store-buttons, .bottom-bar { position: static; }
+  .toast { flex-wrap: wrap; }
+  .toast .app-button { flex: 0 1 auto; }
+}
+
 /* ---- Computer: the menu is on the left; everything else fills the space beside it. ---- */
 @media (min-width: 900px) {
   .place { display: grid; grid-template-columns: var(--menu-width) minmax(0, 1fr); }
@@ -150,5 +175,6 @@ body.is-full .app-menu { display: none; }
   #pile-button { inset: auto 0 0 var(--menu-width); grid-template-columns: minmax(0, 640px); padding: var(--space-8) var(--space-32) var(--space-16); }
   #place-return .page::after { height: 72px; }
   .place:not(#place-return) .page::after, .sheet:not(.sheet--focus, .sheet--full) .page::after { height: 0; }
-  .toast, body.is-focused .toast, #place-return:not([hidden]) ~ .toast { left: auto; right: var(--space-24); translate: none; bottom: var(--space-24); }
+  .toast, body.is-focused .toast, body:has(#place-return:not([hidden])) .toast { left: auto; right: var(--space-24); translate: none; bottom: var(--space-24); }
+  body.is-focused .toast { bottom: calc(96px + var(--space-16)); }
 }

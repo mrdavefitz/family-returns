@@ -101,7 +101,8 @@ async function openApp(browser, address, screenName, colorScheme, returns = samp
   const app = {
     page, sheet, taps: 0, menuHeight, pageErrors,
     find: id => sheet.returns.find(record => record.id === id),
-    async tap(selector) { await page.locator(selector).locator("visible=true").first().click(); app.taps += 1; },
+    /** At the pace of a person: the app takes two taps on the same button within half a second for one. */
+    async tap(selector) { await page.waitForTimeout(520); await page.locator(selector).locator("visible=true").first().click(); app.taps += 1; },
     refresh: () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
     title: () => page.locator("h1").locator("visible=true").first().textContent(),
     async waitForTitle(title) { await page.locator("h1").locator("visible=true").filter({ hasText: title }).first().waitFor(); },
@@ -279,7 +280,7 @@ const carryOut = {
     app.taps += 1;                                              // choosing the picture
     await app.page.locator("#save-return-button:enabled").waitFor();
     await app.tap("text=Save changes");
-    await app.waitFor("the picture is saved", () => app.find("comforter").codeImageFileId);
+    await app.waitFor("the picture is saved", () => /^picture-/.test(app.find("comforter").codeImageFileId));
   },
   async "add-store"(app) {
     await app.tap('[data-pick-place="Drop-off not set"]');

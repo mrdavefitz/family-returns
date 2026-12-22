@@ -92,19 +92,19 @@
 })();
 </script>
 <script>
-/* Return Center's Home: the hero and the people sections. Items are the family's real returns on Dec 8, 2026. */
+/* Return Center's Home: the hero and the people sections. The people and items are made-up samples. */
 (function () {
   "use strict";
   var code = '<svg viewBox="0 0 24 24" class="ui-svg"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2m4 0v2m-6 4h6"/></svg>';
   var check = '<svg viewBox="0 0 24 24" class="ui-svg"><path d="M5 12l5 5L20 7"/></svg>';
   var states = {
     normal: { count: 6, due: "Next due <span>Sun, Jan 3</span> · 26 days left", people: [
-      ["David", "Yours", [["KingCamp Double Self-Inflating Sleeping Pad", "Walmart", "Jan 3, 2027", "26 days"], ["Floor Cord Cover Self Adhesive Cord", "Amazon", "Feb 1, 2027", "55 days"], ["Flexzion impulse bag sealer", "Amazon", "Feb 1, 2027", "55 days"]]],
-      ["Kelsey", "Kelsey's", [["ZOWEETEK Portable Rechargeable Mini", "Amazon", "Feb 1, 2027", "55 days"]]]] },
-    empty: { count: 0, due: "Nothing due", people: [["David", "Yours", []], ["Kelsey", "Kelsey's", []]] },
+      ["Sam", "Yours", [["Sample camping mat, double", "Walmart", "Jan 3, 2027", "26 days"], ["Sample cord cover", "Amazon", "Feb 1, 2027", "55 days"], ["Sample bag sealer", "Amazon", "Feb 1, 2027", "55 days"]]],
+      ["Alex", "Alex's", [["Sample mini speaker", "Amazon", "Feb 1, 2027", "55 days"]]]] },
+    empty: { count: 0, due: "Nothing due", people: [["Sam", "Yours", []], ["Alex", "Alex's", []]] },
     late: { count: 10, due: "2 returns past the deadline", fault: true, people: [
-      ["David", "Yours", [["Flexzion impulse bag sealer", "Amazon", "Feb 1, 2027", "55 days"]]],
-      ["Kelsey", "Kelsey's", [["Fujifilm QuickSnap Flash 400", "Amazon", "Nov 17", "21 days late", true], ["BEDELITE Fleece Twin/Twin XL Comforter", "Amazon", "Nov 21", "17 days late", true]]]] },
+      ["Sam", "Yours", [["Sample bag sealer", "Amazon", "Feb 1, 2027", "55 days"]]],
+      ["Alex", "Alex's", [["Sample disposable camera", "Amazon", "Nov 17", "21 days late", true], ["Sample fleece blanket", "Amazon", "Nov 21", "17 days late", true]]]] },
     worst: { count: 1284, due: "Not up to date · as of 06:12", people: [
       ["Maximiliana-Josephine", "Maximiliana-Josephine's", [["An extremely long item name that runs well past the edge of the row", "A store with a very long name", "Feb 1, 2027", "55 days"]]],
       ["", "Not sorted yet", [["Return from Amazon (check the email)", "Amazon", "—", "No deadline"]]]] }
