@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=22">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=22">
-<link rel="stylesheet" href="styles.css?v=22">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=23">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=23">
+<link rel="stylesheet" href="styles.css?v=23">
 </head>
 <body>
 
@@ -134,6 +134,14 @@
       <div class="app-choices" id="packing-chips" role="group" aria-label="Does it need a box?"></div>
       <p id="packing-hint"></p>
     </div>
+    <div class="stack" data-step="box">
+      <p class="lead" id="box-item"></p>
+      <p id="box-label-hint">Stick the printed label on it too.</p>
+      <div><label class="app-label" for="box-details-input">How will you know the box?</label>
+      <input type="text" class="app-input" id="box-details-input" placeholder="Brown box, blue tape, marked A" autocomplete="off"></div>
+      <p>Shows with the code at the counter. You can leave it empty.</p>
+      <button type="button" class="app-button" id="not-boxed-button">It's not boxed yet</button>
+    </div>
     <div class="stack" data-step="when">
       <div class="app-choices" id="deadline-chips" role="group" aria-label="Return it by when?"></div>
       <div><label class="app-label" for="deadline-date-input">Or pick the date</label>
@@ -179,6 +187,7 @@
   <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
   <div class="page">
   <div><h1 class="app-title" id="detail-item"></h1><p class="lead" id="detail-status"></p><p id="detail-surprise"></p></div>
+  <div id="detail-box"></div>
   <div id="detail-warning"></div>
   <div id="detail-code"></div>
   <div class="stack" id="detail-actions"></div>
@@ -217,7 +226,7 @@
 
 <div role="status"><div class="ui-toast toast" id="toast" hidden><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div></div>
 
-<script src="qrcode.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="qrcode.js?v=23"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

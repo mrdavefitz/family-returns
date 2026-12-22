@@ -1250,6 +1250,36 @@ const situations = {
     await sam.changeDate("jacket", 18);
     await until("Sam's, which came later", () => sheet.find("jacket").deadlineDate === dateFromToday(18));
   },
+  async "A box marked with no signal reaches the other phone, and the script adds its columns"({ sheet, sam, alex }) {
+    await onTheSheet(sheet, "tripod", { packingNeeded: "box" });
+    await Promise.all([sam.refresh(), alex.refresh()]);
+    await sam.page.locator("[data-edit-step=box][data-return-id=tripod]").waitFor();
+    sam.signal.isOn = false;
+    await sam.tap("[data-edit-step=box][data-return-id=tripod]");
+    await sam.page.fill("#box-details-input", "White box, marked T");
+    await sam.tap("text=Boxed and ready");
+    await sam.page.locator("text=Boxed. White box, marked T").waitFor();
+    sam.signal.isOn = true;
+    await sam.refresh();
+    await sam.nothingWaiting();
+    mustBe("on the Sheet", [sheet.find("tripod").isBoxed, sheet.find("tripod").boxDetails], [true, "White box, marked T"]);
+    await alex.refresh();
+    await alex.page.locator("text=Boxed. White box, marked T").waitFor();
+  },
+  async "Both describe the same box: the later one stays, and the other person is told"({ sheet, sam, alex }) {
+    await onTheSheet(sheet, "tripod", { packingNeeded: "box" });
+    await Promise.all([sam.refresh(), alex.refresh()]);
+    for (const [phone, words] of [[sam, "White box"], [alex, "Brown box"]]) {
+      await phone.tap("[data-edit-step=box][data-return-id=tripod]");
+      await phone.page.fill("#box-details-input", words);
+    }
+    await sam.tap("text=Boxed and ready");
+    await until("Sam's", () => sheet.find("tripod").boxDetails === "White box");
+    await alex.tap("text=Boxed and ready");
+    await until("Alex's", () => sheet.find("tripod").boxDetails === "Brown box");
+    await sam.refresh();
+    await sam.waitForToast("Alex also changed the box of Phone tripod, and Alex's change stays");
+  },
   async "An email that names the item gives an unnamed return its name"({ sheet }) {
     const emailCopyHtml = "<html><body><div>Item(s) in your return request</div><div>Copper Kettle 2 Quart...</div><div>Quantity: 1</div></body></html>";
     const incoming = { id: "gmail-1", itemName: "Return from Amazon (check the email)", storeName: "Amazon", status: "toReturn", deadlineDate: dateFromToday(20), ownedBy: "Alex", emailCopyHtml };

@@ -239,6 +239,37 @@ const carryOut = {
     await app.tap("text=Save changes");
     await app.waitFor("the packing is saved", () => app.find("motor").packingNeeded === "boxAndLabel");
   },
+  async "box-up"(app) {
+    await app.tap("[data-edit-step=box][data-return-id=mattress-2]");
+    await checkScreen(app);
+    await app.page.fill("#box-details-input", "Brown box, marked B");
+    await app.tap("text=Boxed and ready");
+    await app.page.locator(".pile-row:has([data-open-return=mattress-2]) >> text=Boxed. Brown box, marked B").waitFor();
+    await checkScreen(app);
+    await checkMainButton(app);
+    await app.waitFor("saved", () => app.find("mattress-2").isBoxed === true && app.find("mattress-2").boxDetails === "Brown box, marked B");
+    const taps = app.taps;
+    if (!(await app.page.locator('.person[aria-label="Yours"] .ui-group--2 .ui-group__head').innerText()).includes("1 of 3 boxed")) throw new Error("the group doesn't count what is boxed");
+    // At the counter: the box is named, one that isn't boxed says so, and the code still fits with both.
+    for (const id of ["sealer", "mattress-2"]) await app.tap(".tick:has([data-tick=" + id + "])");
+    await app.tap(showCodes);
+    for (let count = 0; count < 2; count++) {
+      await checkCounter(app);
+      const isMattress = (await app.title()).startsWith("Double camping mattress");
+      const line = await app.page.locator("#store-content .box-line").textContent();
+      if (line !== "Box: " + (isMattress ? "Brown box, marked B" : "Not boxed yet")) throw new Error("the counter says " + line);
+      await app.tap("#store-skip-button");
+    }
+    await app.tap("text=Done");
+    // Marked by mistake: taken back from the return's own screen, and the words stay for next time.
+    await app.tap("[data-open-return=mattress-2]");
+    await checkScreen(app);
+    await app.tap("text=Change the box");
+    await checkScreen(app);
+    await app.tap("#not-boxed-button");
+    await app.waitFor("not boxed any more", () => app.find("mattress-2").isBoxed === false && app.find("mattress-2").boxDetails === "Brown box, marked B");
+    app.taps = taps;
+  },
   async "undo"(app) {
     await app.tap(showCodes);
     await app.tap("#store-done-button");

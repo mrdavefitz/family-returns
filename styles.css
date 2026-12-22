@@ -18,7 +18,7 @@ p { margin: 0; }
 /* Room to scroll the last thing clear of the menu. */
 .place .page::after, .sheet:not(.sheet--focus, .sheet--full) .page::after { content: ""; flex: none; height: calc(var(--menu-height) + env(safe-area-inset-bottom, 0px)); }
 .stack, .return-columns { display: flex; flex-direction: column; gap: var(--space-16); }
-.stack:empty, #pile-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-warning:empty { display: none; }
+.stack:empty, #pile-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
 .button-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .below { margin-top: var(--space-8); }
 .lead { font-size: 17px; margin-top: var(--space-8); }
@@ -38,6 +38,9 @@ p { margin: 0; }
 .pile-row .app-row > span { flex: 1; }
 .pile-row .app-row b { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .pile-row .app-row small { margin: 0; }
+/* Boxed and ready: the small healthy dot, then the words. */
+.boxed::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--healthy); margin-right: var(--space-8); }
+.box-line { font-size: 17px; overflow-wrap: anywhere; }
 .pile-row > .app-button { flex: none; }
 .pile-row:has(> .app-button) .app-row::after { display: none; }
 .tick { flex: none; position: relative; display: grid; place-items: center; width: 48px; align-self: stretch; cursor: pointer; }
@@ -55,6 +58,7 @@ p { margin: 0; }
 .pile-row + .pile-row { border-top: 1px solid var(--divider); }
 #pile .ui-group__head { grid-template-columns: 36px minmax(0, 1fr) auto; gap: var(--space-8); min-height: 56px; padding: var(--space-4) 0 var(--space-4) var(--space-8); }
 #pile .ui-group__head .tick { height: 48px; }
+#pile .ui-group__head:has(.packing-hint + .packing-hint) { padding-block: var(--space-8); }
 .ui-group__head .tick span { background: var(--surface); }
 .ui-group__head .ui-icon svg { width: 20px; height: 20px; }
 .packing-hint { font-size: 14px; line-height: 1.3; }

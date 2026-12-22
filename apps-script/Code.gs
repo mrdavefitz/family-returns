@@ -49,10 +49,10 @@ const RETURN_FIELDS = [
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
-  "changeTimes", "calendarReminderFor"
+  "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails"
 ];
 /** Fields stored as true/false, numbers, or lists ("a | b | c") rather than plain text. */
-const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise", "isReplacement"];
+const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise", "isReplacement", "isBoxed"];
 const NUMBER_FIELDS = ["createdAt", "updatedAt"];
 const LIST_FIELDS = ["bringItems"];
 const LIST_SEPARATOR = " | ";
@@ -64,7 +64,8 @@ const CELL_GROUPS = [
   ["status", "returnedOn", "returnedBy", "refundedOn"],
   ["deadlineDate", "deadlineIsEstimate"],
   ["ownedBy", "isSurprise"],
-  ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText"]
+  ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText"],
+  ["isBoxed", "boxDetails"]
 ];
 function groupNameOf(fieldName) { return (CELL_GROUPS.find(group => group.indexOf(fieldName) >= 0) || [fieldName])[0]; }
 
