@@ -20,6 +20,8 @@ p { margin: 0; }
 /* Add sits beside the main number (Dave, 2026-12-22). */
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); min-height: 48px; }
 .title-row .app-button { flex: none; }
+/* On a phone the button takes its height from the space above the title, so the list starts where it did without it. */
+@media (max-width: 899px) { #place-return .page { padding-top: calc(var(--space-8) + env(safe-area-inset-top, 0px)); } }
 .title-row .app-button[hidden] { display: none; }
 .stack, .return-columns { display: flex; flex-direction: column; gap: var(--space-16); }
 .stack:empty, #pile-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
