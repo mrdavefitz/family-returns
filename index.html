@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=28">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=28">
-<link rel="stylesheet" href="styles.css?v=28">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=29">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=29">
+<link rel="stylesheet" href="styles.css?v=29">
 </head>
 <body>
 
@@ -123,6 +123,7 @@
     <div class="stack" data-step="what">
       <div><label class="app-label" for="item-name-input">Item</label>
       <input type="text" class="app-input" id="item-name-input" aria-describedby="add-form-warning" placeholder="Blue rain jacket" autocomplete="off"></div>
+      <div id="draft-photo"></div>
       <div><span class="app-label" id="store-label">Bought from</span>
       <div class="app-choices" id="store-name-chips" role="group" aria-labelledby="store-label"></div>
       <input type="text" class="app-input below" id="store-name-other-input" placeholder="Store name" aria-label="Store name" hidden></div>
@@ -188,7 +189,7 @@
 <section class="sheet" id="detail-sheet" hidden aria-label="Return details">
   <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
   <div class="page">
-  <div><h1 class="app-title" id="detail-item"></h1><p class="lead" id="detail-status"></p><p id="detail-surprise"></p></div>
+  <div class="with-photo"><div><h1 class="app-title" id="detail-item"></h1><p class="lead" id="detail-status"></p><p id="detail-surprise"></p></div><div id="detail-photo"></div></div>
   <div id="detail-box"></div>
   <div id="detail-warning"></div>
   <div id="detail-code"></div>
@@ -197,6 +198,12 @@
   <div id="detail-receipt"></div>
   <details class="ui-card app-fold" id="detail-more"><summary>More</summary><div class="fold-body" id="detail-more-actions"></div></details>
 </div></section>
+
+<!-- The photo of the item, as big as fits. Opens from the return. -->
+<section class="sheet sheet--focus" id="photo-sheet" hidden aria-label="Photo of the item">
+  <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
+  <div class="page"><h1 class="app-title" id="photo-item"></h1><div class="ui-card item-photo" id="photo-large"></div><div class="stack" id="photo-actions"></div></div>
+</section>
 
 <section class="sheet" id="email-sheet" hidden aria-label="The return email">
   <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
@@ -228,7 +235,7 @@
 
 <div role="status"><div class="ui-toast toast" id="toast" hidden><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div></div>
 
-<script src="qrcode.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="qrcode.js?v=29"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

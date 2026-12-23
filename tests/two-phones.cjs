@@ -373,6 +373,72 @@ const situations = {
     if (/Board game|Rain jacket/.test(onAlexsPhone)) throw new Error("the other phone can see a surprise");
     if (Object.values(sheet.calendar).some(event => /Board game|Rain jacket/.test(event.title))) throw new Error("the calendar shows a surprise");
   },
+  async "A photo of the item added with no signal reaches the other phone later, and leaves it when the return becomes a surprise"({ sheet, sam, alex }) {
+    const kept = phone => phone.page.evaluate(() => new Promise(resolve => {
+      const request = indexedDB.open("family-returns-pictures", 1);
+      request.onsuccess = () => { const all = request.result.transaction("pictures").objectStore("pictures").getAllKeys(); all.onsuccess = () => resolve(all.result); };
+    }));
+    const pick = async (phone, selector, file = samplePicture()) => { const picking = phone.page.waitForEvent("filechooser"); await phone.tap(selector); await (await picking).setFiles(file); };
+    sam.signal.isOn = false;
+    await sam.open("jacket");
+    await pick(sam, "text=Add a photo of the item");
+    await sam.page.locator("#detail-photo img").waitFor();
+    await sam.page.reload();
+    await sam.page.locator("[data-open-return=jacket] .small-photo img").waitFor();
+    sam.signal.isOn = true;
+    await sam.refresh();
+    await until("it arrives", () => sheet.find("jacket").itemPhotoFileId);
+    const fileId = sheet.find("jacket").itemPhotoFileId;
+    await sam.nothingWaiting();
+    await alex.refresh();
+    await alex.page.locator("[data-open-return=jacket] .small-photo img").waitFor();
+    await alex.open("jacket");
+    await alex.tap("[data-open-photo]");
+    // Something that isn't a picture leaves the photo as it was.
+    await pick(alex, "[data-photo-action=change]", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+    await alex.waitForToast("That photo didn't open");
+    mustBe("the photo", sheet.find("jacket").itemPhotoFileId, fileId);
+    await sam.open("jacket");
+    await sam.tap("text=Edit");
+    await sam.tap("[data-answer-step=when]");
+    await sam.tap("#surprise-toggle");
+    await sam.tap("text=Done");
+    await sam.tap("text=Save changes");
+    await until("hidden", () => sheet.find("jacket").isSurprise);
+    // It was open on the other phone.
+    await alex.refresh();
+    await alex.page.locator("#photo-sheet").waitFor({ state: "hidden" });
+    await until("off the other phone", async () => !(await kept(alex)).includes(fileId));
+    await sam.page.goBack();
+    await sam.page.locator("#pile [data-open-return=jacket]").waitFor({ state: "detached" });
+    mustBe("no photo in the list, not even your own", await sam.page.locator("#pile .small-photo").count(), 0);
+    await sam.tap("[data-open-surprises]");
+    mustBe("nor with the surprises", await sam.page.locator("#surprises-list .small-photo").count(), 0);
+    await sam.tap("#surprises-list [data-open-return=jacket]");
+    await sam.tap("[data-open-photo]");
+    await sam.tap("[data-photo-action=remove]");
+    await sam.tap("[data-photo-action=remove-yes]");
+    await until("removed everywhere", () => !sheet.find("jacket").itemPhotoFileId && !sheet.files[fileId]);
+  },
+  async "A photo picked while adding a return is saved with it, or taken off again"({ sheet, sam }) {
+    const pick = async selector => { const picking = sam.page.waitForEvent("filechooser"); await sam.tap(selector); await (await picking).setFiles(samplePicture()); await sam.page.locator("#draft-photo img").waitFor(); };
+    await sam.tap("[data-go-place=add]");
+    await sam.tap("text=No code yet, skip");
+    await sam.page.fill("#item-name-input", "Green kettle");
+    await pick("text=Add a photo of the item");
+    await sam.tap("#draft-photo >> text=Remove");
+    await sam.page.locator("#draft-photo img").waitFor({ state: "detached" });
+    await pick("text=Add a photo of the item");
+    await pick("#draft-photo >> text=Replace");
+    // Closed half way: the photo is still there.
+    await sam.page.reload();
+    await sam.tap("[data-keep-going]");
+    await sam.page.locator("[data-answer-step=what]", { hasText: "Photo of the item" }).filter({ hasText: "Added" }).waitFor();
+    await sam.tap("#save-return-button");
+    const kettle = () => sheet.all().find(record => record.itemName === "Green kettle");
+    await until("saved with its photo", () => kettle() && kettle().itemPhotoFileId);
+    mustBe("one photo in Drive", Object.keys(sheet.files), [kettle().itemPhotoFileId]);
+  },
   async "A new phone offers the names on the list, and spelling can't make a second person"({ browser, address, sheet }) {
     const phone = await openPhone(browser, address, sheet, "");
     await phone.page.locator("#person-name-chips >> text=Alex").waitFor();

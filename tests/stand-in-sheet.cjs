@@ -78,13 +78,14 @@ function isFoundBy(search, email) {
 function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail = [], gmailOwner = "", appFolder = path.resolve(__dirname, "..") }) {
   const tabs = { "Phones for alerts": new StandInTab("Phones for alerts", [["person", "pushAddress", "savedAt", "lastAlertAt", "lastResult"], ...phones]) };
   const savedFiles = { ...files };
+  const fileNames = {};
   const properties = { HOUSEHOLD_KEY: "sample", SPREADSHEET_ID: "sample", PICTURE_FOLDER_ID: "pictures", EMAIL_COPY_FOLDER_ID: "emails" };
   const calendar = {};
   const pokes = [];
   const gmailReads = [];
   const logged = [];
   const signed = buffer => [...buffer].map(byte => (byte > 127 ? byte - 256 : byte));
-  const blob = (bytes, type) => ({ getBytes: () => signed(bytes), getContentType: () => type, getDataAsString: () => bytes.toString("utf8"), bytes, type });
+  const blob = (bytes, type, name) => ({ name, getBytes: () => signed(bytes), getContentType: () => type, getDataAsString: () => bytes.toString("utf8"), bytes, type });
   const file = fileId => {
     if (!savedFiles[fileId]) throw new Error("No such file");
     let isGiven = false;
@@ -93,7 +94,7 @@ function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail
       getParents: () => ({ hasNext: () => !isGiven, next: () => { isGiven = true; return { getId: () => (savedFiles[fileId].type === "text/html" ? "emails" : "pictures") }; } })
     };
   };
-  const folder = folderId => ({ getId: () => folderId, createFile(newBlob) { const fileId = "file-" + crypto.randomUUID(); savedFiles[fileId] = { type: newBlob.type, bytes: newBlob.bytes }; return file(fileId); } });
+  const folder = folderId => ({ getId: () => folderId, createFile(newBlob) { const fileId = "file-" + crypto.randomUUID(); savedFiles[fileId] = { type: newBlob.type, bytes: newBlob.bytes }; fileNames[fileId] = newBlob.name; return file(fileId); } });
   const calendarEvent = eventId => ({
     getId: () => eventId + "@google.com", setAllDayDate(date) { calendar[eventId].date = formatDate(date, "", "yyyy-MM-dd"); }, deleteEvent() { delete calendar[eventId]; },
     getTitle: () => calendar[eventId].title, getLocation: () => calendar[eventId].location || "", getDescription: () => calendar[eventId].description || "",
@@ -119,7 +120,7 @@ function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail
       formatDate, computeDigest: digest, DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, getUuid: () => crypto.randomUUID(),
       base64Encode: bytes => Buffer.from(bytes).toString("base64"), base64EncodeWebSafe: bytes => Buffer.from(bytes).toString("base64url"),
       base64Decode: text => signed(Buffer.from(text, "base64")), base64DecodeWebSafe: text => signed(Buffer.from(text, "base64url")),
-      newBlob: (bytes, type) => blob(Buffer.from(bytes), type)
+      newBlob: (bytes, type, name) => blob(Buffer.from(bytes), type, name)
     },
     DriveApp: { getFileById: file, getFolderById: folder },
     Gmail: { Users: { Messages: {
@@ -173,7 +174,7 @@ function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail
     answer(body) { context.requestBody = body; return JSON.parse(run("doPost({ postData: { contents: requestBody } })").text); },
     all: () => JSON.parse(JSON.stringify(run("readAllReturns()"))),
     find(returnId) { return this.all().find(record => record.id === returnId); },
-    calendar, pokes, problems, files: savedFiles, gmail, gmailReads, logged, properties, run, services: context
+    calendar, pokes, problems, files: savedFiles, fileNames, gmail, gmailReads, logged, properties, run, services: context
   };
 }
 

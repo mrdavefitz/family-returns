@@ -96,6 +96,34 @@ const situations = {
     ask(sheet, "save", { person: "Sam", changes: [change("mug", "Sam", { ownedBy: "Sam", isSurprise: true })] });
     mustBe("gone", days(), []);
   },
+  "A photo of the item: Drive can't show it, it goes when it is replaced or taken off, and the other person never gets a surprise's"() {
+    const sheet = createStandInSheet({ rows: [["id", "status", "itemName", "ownedBy", "isSurprise", "changeTimes"], ["mug", "toReturn", "Blue mug", "Sam", "FALSE", ""]] });
+    const photo = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+    const upload = () => ask(sheet, "uploadImage", { dataUrl: photo, isItemPhoto: true, fileName: "Blue mug" }).fileId;
+    const save = (person, changes) => ask(sheet, "save", { person, changes: [change("mug", person, changes)] });
+    const asks = person => ask(sheet, "image", { fileId: sheet.find("mug").itemPhotoFileId, person });
+    const first = upload();
+    mustBe("not a picture to Drive", [sheet.files[first].type, sheet.fileNames[first]], ["text/plain", "return-photo.txt"]);
+    save("Sam", { itemPhotoFileId: first });
+    mustBe("a Sheet from before photos gets the column", sheet.find("mug").itemPhotoFileId, first);
+    mustBe("both can see it", [asks("Sam").dataUrl, asks("Alex").dataUrl], [photo, photo]);
+    save("Sam", { itemName: "Blue mug, chipped" });
+    mustBe("another change leaves it", Object.keys(sheet.files), [first]);
+    const second = upload();
+    save("Alex", { itemPhotoFileId: second });
+    mustBe("the old one is gone", Object.keys(sheet.files), [second]);
+    const late = change("mug", "Sam", { itemPhotoFileId: upload() });
+    late.times.itemPhotoFileId.at -= 60000;
+    ask(sheet, "save", { person: "Sam", changes: [late] });
+    mustBe("one that came too late isn't left behind", [sheet.find("mug").itemPhotoFileId, Object.keys(sheet.files)], [second, [second]]);
+    save("Sam", { ownedBy: "Sam", isSurprise: true });
+    mustBe("a surprise", [asks("Sam").dataUrl, asks("Alex").ok, asks(undefined).ok], [photo, false, false]);
+    ask(sheet, "save", { person: "Sam", changes: [{ id: "mug", isDelete: true, by: "Sam", madeAt: Date.now() }] });
+    mustBe("deleted with the return", Object.keys(sheet.files), []);
+    save("Sam", { itemPhotoFileId: upload() });
+    mustBe("a photo for a return that is gone", Object.keys(sheet.files), []);
+    mustBe("not a picture", ask(sheet, "uploadImage", { dataUrl: "data:text/html;base64,PHA+", isItemPhoto: true }).ok, false);
+  },
   "Without the right key nothing is answered"() {
     const sheet = createStandInSheet({ returns: [{ ...base, id: "mug", itemName: "Blue mug" }] });
     ["list", "save", "delete", "image", "emailCopy", "importFromEmail", "recentAlerts", "savePhoneForAlerts"].forEach(action => [undefined, "", "wrong"].forEach(key =>

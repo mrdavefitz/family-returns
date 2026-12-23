@@ -24,7 +24,7 @@ p { margin: 0; }
 @media (max-width: 899px) { #place-return .page { padding-top: calc(var(--space-8) + env(safe-area-inset-top, 0px)); } }
 .title-row .app-button[hidden] { display: none; }
 .stack, .return-columns { display: flex; flex-direction: column; gap: var(--space-16); }
-.stack:empty, #pile-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
+.stack:empty, #pile-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-photo:empty, #photo-actions:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
 .button-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .below { margin-top: var(--space-8); }
 .lead { font-size: 17px; margin-top: var(--space-8); }
@@ -128,6 +128,18 @@ textarea.app-input { min-height: 96px; resize: vertical; }
 
 .app-choices button, .app-button { overflow-wrap: anywhere; }
 .shared-picture img { display: block; max-width: 100%; max-height: 24svh; border-radius: var(--radius-8); }
+
+/* ---- The photo of the item: a small one beside the name, and the whole one on its own screen ---- */
+.with-photo { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-16); }
+.with-photo > :first-child { flex: 1; }
+.with-photo > :last-child { flex: none; }
+.photo-button { flex-direction: column; gap: var(--space-4); padding: var(--space-4); font-size: 14px; }
+.small-photo, .pile-row .app-row > .small-photo { flex: none; width: 44px; height: 44px; border-radius: var(--radius-8); background: var(--surface-sunk); overflow: hidden; }
+.small-photo img { display: block; width: 100%; height: 100%; }
+.app-row:has(> .small-photo) { gap: var(--space-8); }
+.photo-button .small-photo { width: 72px; height: 72px; }
+.item-photo img { display: block; width: 100%; max-height: 60svh; object-fit: contain; border-radius: var(--radius-8); }
+.preview .app-button { width: 100%; }
 
 /* ---- One return ---- */
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-8) var(--space-16); margin: 0; }

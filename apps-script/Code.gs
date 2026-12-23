@@ -6,7 +6,7 @@
  *
  *   - Every return is one row on the "Returns" tab, one column per field.
  *   - Code pictures and receipts are saved as files in the Drive folder
- *     "Family Returns pictures".
+ *     "Family Returns pictures". So is a photo of the item, in a form Drive can't show (see saveItemPhoto).
  *   - A store email that isn't clear is a question on the "Questions" tab, until the person it came to answers it.
  *   - Every request must carry the household key. Anyone without it is refused.
  *
@@ -50,7 +50,7 @@ const RETURN_FIELDS = [
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
-  "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails"
+  "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails", "itemPhotoFileId"
 ];
 /** Fields stored as true/false, numbers, or lists ("a | b | c") rather than plain text. */
 const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise", "isReplacement", "isBoxed"];
@@ -172,8 +172,8 @@ function handleRequest(request) {
       }
       // From an older app. Newer ones send it with their other changes.
       case "delete": takeInChanges([{ id: request.id, isDelete: true }]); return jsonResponse({ ok: true });
-      case "uploadImage": return jsonResponse({ ok: true, fileId: savePicture(request.dataUrl, request.fileName) });
-      case "image": return jsonResponse({ ok: true, dataUrl: readPicture(request.fileId) });
+      case "uploadImage": return jsonResponse({ ok: true, fileId: request.isItemPhoto ? saveItemPhoto(request.dataUrl) : savePicture(request.dataUrl, request.fileName) });
+      case "image": return jsonResponse({ ok: true, dataUrl: readPicture(request.fileId, request.person) });
       case "importFromEmail": return jsonResponse({ ok: true, ...importFromEmail(request.returnRecord) });
       case "emailCopy": return jsonResponse({ ok: true, html: readEmailCopy(request.fileId) });
       // Phone alerts (PhoneAlerts.gs): the public signing key, signing a phone up or off, and what's new for a person.
@@ -302,7 +302,7 @@ function takeInChanges(changes) {
   return withSheetLock(() => {
     addMissingColumns();
     // One that can't be taken in must not hold up the others.
-    return changes.map(change => { try { return takeInChange(change); } catch (error) { return { error: String(error && error.message ? error.message : error) }; } });
+    return changes.map(change => { try { const answer = takeInChange(change); binUnusedItemPhoto(change); return answer; } catch (error) { return { error: String(error && error.message ? error.message : error) }; } });
   });
 }
 /**
@@ -389,15 +389,20 @@ function saveReturn(returnRecord, changedFields, changeTimes) {
     // Deleted a moment ago on the other phone: a change must not bring it back.
     if (Array.isArray(changedFields) && !rowNumber) throw new Error(TAKEN_OFF);
     let saved = Object.assign({}, returnRecord, { changeTimes: {} });
+    let photoBefore = "";
     if (rowNumber) {
       const current = rowToRecord(header, sheet.getRange(rowNumber, 1, 1, header.length).getValues()[0]);
       saved = Object.assign({}, current);
+      photoBefore = current.itemPhotoFileId;
       (changedFields || Object.keys(returnRecord).filter(fieldName => CALENDAR_FIELDS.indexOf(fieldName) < 0))
         .forEach(fieldName => { if (fieldName !== "id") saved[fieldName] = returnRecord[fieldName]; });
       saved.changeTimes = changeTimes || timesAfter(current, saved, returnRecord.changedBy || saved.updatedBy);
     }
     const rowValues = header.map(fieldName => valueToCell(fieldName, saved[fieldName]));
-    if (rowNumber) sheet.getRange(rowNumber, 1, 1, rowValues.length).setValues([rowValues]);
+    if (rowNumber) {
+      sheet.getRange(rowNumber, 1, 1, rowValues.length).setValues([rowValues]);
+      if (photoBefore !== saved.itemPhotoFileId) binPicture(photoBefore);
+    }
     else {
       // Write straight into the first row after the data. (appendRow of blank cells adds nothing, so it
       // must never be used to reserve a row: the write would land on the last return instead.)
@@ -1443,7 +1448,7 @@ function deleteReturn(returnId) {
     if (!rowNumber) return;
     const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
     const row = sheet.getRange(rowNumber, 1, 1, header.length).getValues()[0];
-    ["codeImageFileId", "codeCropFileId", "receiptImageFileId"].forEach(fieldName => binPicture(row[header.indexOf(fieldName)]));
+    ["codeImageFileId", "codeCropFileId", "receiptImageFileId", "itemPhotoFileId"].forEach(fieldName => binPicture(row[header.indexOf(fieldName)]));
     binEmailCopy(row[header.indexOf("emailCopyFileId")]);
     sheet.deleteRow(rowNumber);
   });
@@ -1497,8 +1502,27 @@ function savePicture(dataUrl, fileName) {
   return pictureFolder().createFile(blob).getId();
 }
 
-function readPicture(fileId) {
+/**
+ * A photo of the item is kept as text, under a name that says nothing. The folder is in one person's Drive, and a picture
+ * there shows up by itself among their recent files, which would give the other person's surprise away.
+ */
+function saveItemPhoto(dataUrl) {
+  if (!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrl || "")) throw new Error("Pictures must be PNG, JPEG or WebP.");
+  return pictureFolder().createFile(Utilities.newBlob(dataUrl, "text/plain", "return-photo.txt")).getId();
+}
+/** A photo that came with a change that didn't count, because the other person's was newer or the return is gone. */
+function binUnusedItemPhoto(change) {
+  const fileId = (change.changes || {}).itemPhotoFileId;
+  if (fileId && (readReturn(change.id) || {}).itemPhotoFileId !== fileId) binPicture(fileId);
+}
+
+/** A phone that saw a return before it became the other person's surprise still knows the photo's id, so who asks counts too. */
+function readPicture(fileId, personName) {
   const blob = pictureFile(fileId).getBlob();
+  if (blob.getContentType() === "text/plain") {
+    if (readAllReturns().some(record => record.itemPhotoFileId === fileId && !isVisibleTo(record, personName))) throw new Error("That photo isn't on your list.");
+    return blob.getDataAsString("UTF-8");
+  }
   return "data:" + blob.getContentType() + ";base64," + Utilities.base64Encode(blob.getBytes());
 }
 
