@@ -136,10 +136,14 @@ textarea.app-input { min-height: 96px; resize: vertical; }
 .photo-button { flex-direction: column; gap: var(--space-4); padding: var(--space-4); font-size: 14px; }
 .small-photo, .pile-row .app-row > .small-photo { flex: none; width: 44px; height: 44px; border-radius: var(--radius-8); background: var(--surface-sunk); overflow: hidden; }
 .small-photo img { display: block; width: 100%; height: 100%; }
+/* A photo and a button leave a name little room, so it gets a second line there. */
+.pile-row:has(.small-photo):has(> .app-button) .app-row b { -webkit-line-clamp: 2; }
 .app-row:has(> .small-photo) { gap: var(--space-8); }
 .photo-button .small-photo { width: 72px; height: 72px; }
 .item-photo img { display: block; width: 100%; max-height: 60svh; object-fit: contain; border-radius: var(--radius-8); }
 .preview .app-button { width: 100%; }
+/* A tall photo stays inside its square instead of running out of the card. */
+#draft-photo .thumb { grid-template: 100% / 100%; }
 
 /* ---- One return ---- */
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-8) var(--space-16); margin: 0; }
