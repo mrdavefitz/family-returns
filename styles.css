@@ -136,8 +136,9 @@ textarea.app-input { min-height: 96px; resize: vertical; }
 .photo-button { flex-direction: column; gap: var(--space-4); padding: var(--space-4); font-size: 14px; }
 .small-photo, .pile-row .app-row > .small-photo { flex: none; width: 44px; height: 44px; border-radius: var(--radius-8); background: var(--surface-sunk); overflow: hidden; }
 .small-photo img { display: block; width: 100%; height: 100%; }
-/* A photo and a button leave a name little room, so it gets a second line there. */
-.pile-row:has(.small-photo):has(> .app-button) .app-row b { -webkit-line-clamp: 2; }
+/* A photo and a button leave a name little room, so it gets a second line there. Set closer, so the row stays about as high as the others. */
+.pile-row:has(.small-photo):has(> .app-button) .app-row { padding-block: var(--space-4); }
+.pile-row:has(.small-photo):has(> .app-button) .app-row b { -webkit-line-clamp: 2; line-height: 1.15; }
 .app-row:has(> .small-photo) { gap: var(--space-8); }
 .photo-button .small-photo { width: 72px; height: 72px; }
 .item-photo img { display: block; width: 100%; max-height: 60svh; object-fit: contain; border-radius: var(--radius-8); }
