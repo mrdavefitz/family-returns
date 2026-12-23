@@ -438,7 +438,7 @@ function itStaysText(record, by) {
 }
 const CELL_WORDS = {
   itemName: "the name", storeName: "the store", dropOffPlace: "where it goes back", deadlineDate: "the last day", orderNumber: "the order number", refundAmount: "the amount",
-  bringItems: "what to bring", assignedTo: "who takes it", ownedBy: "whose it is", codeImageFileId: "the code", receiptImageFileId: "the receipt photo", itemPhotoFileId: "the photo", packingNeeded: "the packing", isBoxed: "the box", isReplacement: "what you get back"
+  bringItems: "what to bring", assignedTo: "who takes it", ownedBy: "whose it is", codeImageFileId: "the code", receiptImageFileId: "the receipt photo", itemPhotoFileId: "the photo", boxPhotoFileId: "the photo of the box", packingNeeded: "the packing", isBoxed: "the box", isReplacement: "what you get back"
 };
 /** What this person changed and isn't so any more, because of a change by somebody who hadn't seen it. One sentence each. */
 function whatDidntStick(before, now, justSent) {
@@ -556,7 +556,7 @@ async function preloadPicturesForOpenReturns() {
   }
   if (needed.length) renderEverythingOpen();
   const receipts = applicationState.returnRecords.filter(record => record.status === STATUS.returned).map(record => record.receiptImageFileId);
-  for (const fileId of new Set([...needed, ...open.map(record => record.codeImageFileId), ...receipts, ...open.map(record => record.itemPhotoFileId)])) await ensurePictureLoaded(fileId);
+  for (const fileId of new Set([...needed, ...open.map(record => record.codeImageFileId), ...receipts, ...PHOTO_FIELDS.flatMap(field => open.map(record => record[field]))])) await ensurePictureLoaded(fileId);
 }
 /** The picture the counter can't do without. A QR code read from the picture is redrawn from its text, so that one needs none. */
 function neededPictureOf(record) {
@@ -580,7 +580,7 @@ function blobToDataUrl(blob) {
 }
 async function uploadPicture(dataUrl, fileName) {
   const connection = applicationState.connection;
-  // A photo of the item goes up without the item's name (see saveItemPhoto in Code.gs).
+  // A photo of the item or its box goes up without the item's name (see saveItemPhoto in Code.gs).
   const { fileId } = await callSheet("uploadImage", fileName === ITEM_PHOTO_FILE ? { dataUrl, isItemPhoto: true } : { dataUrl, fileName });
   if (connection !== applicationState.connection) return fileId;
   applicationState.pictureUrls[fileId] = dataUrl;
@@ -591,7 +591,9 @@ async function uploadPicture(dataUrl, fileName) {
 /* A new picture is kept on this phone under a "local:" id. It is uploaded on its own, after a sync got through, and the
    id from the Sheet takes its place; only then does the change that names it go out. */
 const ITEM_PHOTO_FILE = "item photo";
-const PICTURE_FILES = { codeImageFileId: "screenshot.jpg", codeCropFileId: "code.png", receiptImageFileId: "receipt.jpg", itemPhotoFileId: ITEM_PHOTO_FILE };
+const PICTURE_FILES = { codeImageFileId: "screenshot.jpg", codeCropFileId: "code.png", receiptImageFileId: "receipt.jpg", itemPhotoFileId: ITEM_PHOTO_FILE, boxPhotoFileId: ITEM_PHOTO_FILE };
+/** Photos somebody took: of the item, and of the box it goes back in. The same list is in Code.gs. */
+const PHOTO_FIELDS = ["itemPhotoFileId", "boxPhotoFileId"];
 function isKeptPicture(fileId) { return String(fileId || "").startsWith("local:"); }
 async function keepPicture(blob, fileName) {
   const dataUrl = await blobToDataUrl(blob);
@@ -621,7 +623,7 @@ async function uploadEachKeptPicture() {
     try {
       const dataUrl = applicationState.pictureUrls[next.localId] || await pictureStore.read(next.localId);
       // Gone from this phone (its storage was cleared): the rest of the change still counts.
-      const fileId = dataUrl ? await uploadPicture(dataUrl, next.field === "itemPhotoFileId" ? ITEM_PHOTO_FILE : ((recordById(next.change.id) || {}).itemName || "Return") + " " + PICTURE_FILES[next.field]) : "";
+      const fileId = dataUrl ? await uploadPicture(dataUrl, PHOTO_FIELDS.includes(next.field) ? ITEM_PHOTO_FILE : ((recordById(next.change.id) || {}).itemName || "Return") + " " + PICTURE_FILES[next.field]) : "";
       const { draft, returnRecords, waitingChanges } = applicationState;
       [...waitingChanges.map(change => change.changes), ...returnRecords, draft, draft && draft.original].filter(Boolean)
         .forEach(values => Object.keys(PICTURE_FILES).forEach(name => { if (values[name] === next.localId) values[name] = fileId; }));
@@ -670,8 +672,8 @@ function originalScreenshotHtml(record) {
   return "<p>" + loadingText(record.codeImageFileId, "picture") + "</p>";
 }
 
-/* The photo of the item itself, for when the name alone doesn't say which one it is */
-function isItemPhoto(fileId) { return applicationState.returnRecords.some(record => record.itemPhotoFileId === fileId); }
+/* The photo of the item itself, for when the name alone doesn't say which one it is, and the one of its box. field says which. */
+function isItemPhoto(fileId) { return applicationState.returnRecords.some(record => PHOTO_FIELDS.some(field => record[field] === fileId)); }
 /** Made small enough to send, and without the place where it was taken. Answers the id it is kept under. */
 async function keepItemPhoto(file) {
   const { image, objectUrl } = await loadImageFromBlob(file);
@@ -683,18 +685,18 @@ async function keepItemPhoto(file) {
   return localId;
 }
 /** The photo itself, or what to say while it isn't here yet. */
-function itemPhotoHtml(record) {
-  const dataUrl = applicationState.pictureUrls[record.itemPhotoFileId];
-  if (dataUrl) return '<img alt="Photo of ' + escapeHtml(nameInSentence(record)) + '" src="' + escapeHtml(dataUrl) + '">';
-  ensurePictureLoaded(record.itemPhotoFileId);
-  return "<p>" + loadingText(record.itemPhotoFileId, "photo") + "</p>";
+function itemPhotoHtml(record, field) {
+  const dataUrl = applicationState.pictureUrls[record[field]];
+  if (dataUrl) return '<img alt="Photo of ' + (field === "boxPhotoFileId" ? "the box for " : "") + escapeHtml(nameInSentence(record)) + '" src="' + escapeHtml(dataUrl) + '">';
+  ensurePictureLoaded(record[field]);
+  return "<p>" + loadingText(record[field], "photo") + "</p>";
 }
 /** The middle of the photo as a small square, made once. Its place is kept while it isn't here yet. The words around it say what it is. */
 const smallPhotos = new Map();
-function smallPhotoHtml(record) {
-  if (!record.itemPhotoFileId) return "";
-  const dataUrl = applicationState.pictureUrls[record.itemPhotoFileId];
-  if (!dataUrl) ensurePictureLoaded(record.itemPhotoFileId);
+function smallPhotoHtml(record, field = "itemPhotoFileId") {
+  if (!record[field]) return "";
+  const dataUrl = applicationState.pictureUrls[record[field]];
+  if (!dataUrl) ensurePictureLoaded(record[field]);
   else if (!smallPhotos.has(dataUrl)) makeSmallPhoto(dataUrl).then(renderEverythingOpen);
   const small = dataUrl && smallPhotos.get(dataUrl);
   return '<span class="small-photo">' + (small ? '<img alt="" src="' + escapeHtml(small) + '">' : "") + "</span>";
@@ -905,10 +907,16 @@ function needsPrintedLabel(record) { return record.packingNeeded === "boxAndLabe
 function needsBox(record) { return record.packingNeeded === "box" || needsPrintedLabel(record); }
 /** "Boxed. Big brown box, marked A", just "Boxed" when nobody described the box, or "Not boxed yet". */
 function boxText(record) { return record.isBoxed ? "Boxed" + (record.boxDetails ? ". " + record.boxDetails : "") : "Not boxed yet"; }
-/** Which box to hand over, next to the code. Nothing when it's boxed but nobody described the box. */
-function boxLineHtml(record) {
-  if (record.status !== STATUS.toReturn || !needsBox(record) || (record.isBoxed && !record.boxDetails)) return "";
-  return '<p class="box-line"><b>Box:</b> ' + escapeHtml(record.isBoxed ? record.boxDetails : boxText(record)) + "</p>";
+/**
+ * Which box to hand over, next to the code, with its photo to open. Nothing when it's boxed but nobody described the box or
+ * took a photo. Until it is boxed the photo stays away: the box may turn out another one. isPhotoHidden: a store's own box
+ * can give a surprise away.
+ */
+function boxLineHtml(record, isPhotoHidden) {
+  const hasPhoto = Boolean(record.isBoxed && record.boxPhotoFileId && !isPhotoHidden);
+  if (record.status !== STATUS.toReturn || !needsBox(record) || (record.isBoxed && !record.boxDetails && !hasPhoto)) return "";
+  const line = '<p class="box-line"><b>Box:</b> ' + escapeHtml(record.isBoxed ? record.boxDetails || "see the photo" : boxText(record)) + "</p>";
+  return hasPhoto ? '<div class="box-row">' + line + '<button type="button" class="app-button" data-open-photo="' + escapeHtml(record.id) + '" data-photo-field="boxPhotoFileId">' + smallPhotoHtml(record, "boxPhotoFileId") + "See box</button></div>" : line;
 }
 
 /* =========================================================================
@@ -1388,7 +1396,7 @@ function renderEverythingOpen() {
   const sheetId = openSheetId();
   if (sheetId === "detail-sheet") renderDetail();
   if (sheetId === "store-sheet" && storeSession.placeName) renderStoreCard();
-  if (sheetId === "add-sheet") { renderDraftImage(); renderDraftPhoto(); }
+  if (sheetId === "add-sheet") { renderDraftImage(); renderDraftPhotos(); }
   if (sheetId === "photo-sheet") renderPhoto();
   if (sheetId === "person-sheet") renderPersonChips();
 }
@@ -1401,7 +1409,7 @@ document.addEventListener("click", event => {
   if ("goBack" in data) goBack();
   else if (data.goPlace) goToPlace(data.goPlace);
   else if (data.openReturn) openDetail(data.openReturn);
-  else if (data.openPhoto) openPhoto(data.openPhoto);
+  else if (data.openPhoto) openPhoto(data.openPhoto, data.photoField);
   else if (data.showCodes) openStoreQueue(data.showCodes.split(","), data.placeLabel);
   else if ("openSurprises" in data) openScreen("surprises-sheet");
   else if (data.pickPlace) pickPlace(data.pickPlace);
@@ -1511,6 +1519,12 @@ function goBackSteps(count, afterwards) {
   dropScreensTo(openScreens.length - count);
   showCurrentScreen();
   if (afterwards) afterwards();
+  renderReturnUnderneath();
+}
+/** Back on a return or its code: what was changed meanwhile, here or on the other phone, shows there too. */
+function renderReturnUnderneath() {
+  if (openSheetId() === "detail-sheet") renderDetail();
+  if (openSheetId() === "store-sheet" && storeSession.placeName) renderStoreCard();
 }
 function goBack() { goBackSteps(1); }
 function closeAllScreens(afterwards) { goBackSteps(openScreens.length, afterwards); }
@@ -1527,6 +1541,7 @@ window.addEventListener("popstate", event => {
   const afterwards = runAfterGoingBack;
   runAfterGoingBack = null;
   if (afterwards) afterwards();
+  renderReturnUnderneath();
 });
 function goToPlace(place) {
   closeAllScreens(() => {
@@ -1847,7 +1862,7 @@ function renderAddStep() {
   showAddWarning("");
   renderDraftChips();
   renderDraftImage();
-  renderDraftPhoto();
+  renderDraftPhotos();
   elementById("box-item").textContent = fullName(draft);
   elementById("box-label-hint").hidden = !needsPrintedLabel(draft);
   elementById("not-boxed-button").hidden = !draft.isBoxed;
@@ -1869,6 +1884,7 @@ function renderAddButton() {
   else button.textContent = isPictureMissing ? "No code yet, skip" : isAnswerMissing ? "Not sure yet, skip" : "Next";
   button.classList.toggle("app-button--next", !(isAnswerMissing && screen.kind === "add") && !isPictureMissing);
   button.disabled = (screen.kind === "only" && isAnswerMissing) || Boolean(draft.isAddingPhoto);
+  elementById("not-boxed-button").disabled = Boolean(draft.isAddingPhoto);
   elementById("pick-image-button").classList.toggle("app-button--next", isPictureMissing);
 }
 
@@ -1882,7 +1898,7 @@ function renderAnswers() {
     ["Bought from", draft.storeName || "Not filled in", "what"],
     ["Goes back to", draft.dropOffPlace ? placeOfRecord(draft) : "Not filled in", "where"],
     ["Packing", packingGroupOf(draft).title, "packing"],
-    ...(draft.status === STATUS.toReturn && needsBox(draft) ? [["Box", boxText(draft), "box"]] : []),
+    ...(draft.status === STATUS.toReturn && needsBox(draft) ? [["Box", draft.isBoxed && draft.boxPhotoFileId ? boxText(draft).replace("Boxed", "Boxed, with a photo") : boxText(draft), "box"]] : []),
     ["Return by", draft.deadlineDate ? friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? " (a guess)" : "") : "Not filled in", "when"],
     ...(draft.status === STATUS.returned || draft.status === STATUS.refunded ? [["Handed over", draft.returnedOn ? friendlyDate(draft.returnedOn) : "Not filled in", "handed"]] : []),
     ...(draft.status === STATUS.refunded ? [[draft.isReplacement ? "Swapped" : "Refund arrived", draft.refundedOn ? friendlyDate(draft.refundedOn) : "Not filled in", "handed"]] : []),
@@ -2130,30 +2146,31 @@ function renderDraftImage() {
   }
 }
 
-/** Under the name: a photo of the item, if somebody wants one. */
-function renderDraftPhoto() {
+/** Under the name a photo of the item, and under the words about the box a photo of that, if somebody wants one. */
+const DRAFT_PHOTOS = [["draft-photo", "itemPhotoFileId", "Add a photo of the item"], ["draft-box-photo", "boxPhotoFileId", "Add a photo of the box"]];
+function renderDraftPhotos() {
   const draft = applicationState.draft;
   if (!draft) return;
-  setHtml(elementById("draft-photo"), draft.isAddingPhoto ? '<p role="status">Adding the photo</p>'
-    : draft.itemPhotoFileId ? '<div class="ui-card preview"><div class="thumb">' + itemPhotoHtml(draft) + '</div><div class="stack"><button type="button" class="app-button" data-draft-photo="pick">Replace</button><button type="button" class="app-button" data-draft-photo="remove">Remove</button></div></div>'
-      : '<button type="button" class="app-button app-button--wide" data-draft-photo="pick">Add a photo of the item</button>');
+  DRAFT_PHOTOS.forEach(([placeId, field, addLabel]) => setHtml(elementById(placeId), draft.isAddingPhoto === field ? '<p role="status">Adding the photo</p>'
+    : draft[field] ? '<div class="ui-card preview"><div class="thumb">' + itemPhotoHtml(draft, field) + '</div><div class="stack"><button type="button" class="app-button" data-draft-photo="pick">Replace</button><button type="button" class="app-button" data-draft-photo="remove">Remove</button></div></div>'
+      : '<button type="button" class="app-button app-button--wide" data-draft-photo="pick">' + addLabel + "</button>"));
 }
-elementById("draft-photo").addEventListener("click", event => {
+DRAFT_PHOTOS.forEach(([placeId, field]) => elementById(placeId).addEventListener("click", event => {
   const button = event.target.closest("[data-draft-photo]");
   const draft = applicationState.draft;
   if (!button || !draft || draft.isSaving) return;
-  if (button.dataset.draftPhoto === "remove") { draft.itemPhotoFileId = ""; renderDraftPhoto(); renderAddButton(); elementById("draft-photo").querySelector("button").focus({ preventScroll: true }); return; }
+  if (button.dataset.draftPhoto === "remove") { draft[field] = ""; renderDraftPhotos(); renderAddButton(); elementById(placeId).querySelector("button").focus({ preventScroll: true }); return; }
   pickItemPhoto(async file => {
-    draft.isAddingPhoto = true;
-    renderDraftPhoto();
+    draft.isAddingPhoto = field;
+    renderDraftPhotos();
     renderAddButton();
-    try { draft.itemPhotoFileId = await keepItemPhoto(file); }
+    try { draft[field] = await keepItemPhoto(file); }
     catch (error) { showToast("That photo didn't open. Try another one"); }
-    draft.isAddingPhoto = false;
-    renderDraftPhoto();
+    draft.isAddingPhoto = "";
+    renderDraftPhotos();
     renderAddButton();
   });
-});
+}));
 
 /** What's missing on this screen, or an empty string when it's fine to go on. */
 function missingAnswer(step, draft) {
@@ -2238,7 +2255,7 @@ const RETURN_FIELDS = [
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
-  "isBoxed", "boxDetails", "itemPhotoFileId"
+  "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId"
 ];
 /** Only what was changed on this phone, so an edit never undoes what the other person did to the same return. */
 function changesInDraft(draft) {
@@ -2425,7 +2442,7 @@ receiptInput.addEventListener("change", async () => {
 });
 
 /* =========================================================================
-   The photo of the item, on its own screen
+   The photo of the item or its box, on its own screen
    ========================================================================= */
 /**
  * Asks for a picture, from the camera or the gallery, and hands it over. The input doesn't say it wants images: from
@@ -2438,33 +2455,36 @@ function pickItemPhoto(useFile) {
   itemPhotoInput.onchange = () => { if (itemPhotoInput.files && itemPhotoInput.files[0]) useFile(itemPhotoInput.files[0]); };
   itemPhotoInput.click();
 }
-function savePhotoOf(recordId) {
+function savePhotoOf(recordId, field) {
   pickItemPhoto(async file => {
     showToast("Saving the photo");
     try {
-      const itemPhotoFileId = await keepItemPhoto(file);
+      const fileId = await keepItemPhoto(file);
       // Taken off the list on the other phone meanwhile: that has been said already.
       if (!recordById(recordId)) return;
-      updateRecord(recordId, { itemPhotoFileId });
+      updateRecord(recordId, { [field]: fileId });
       showToast("Photo saved");
     } catch (error) {
       showToast("That photo didn't open. Try another one");
     }
   });
 }
-function openPhoto(recordId) {
-  Object.assign(applicationState, { openPhotoId: recordId, isConfirmingPhotoRemoval: false });
+/** At the counter there is only the way back to the code. */
+function openPhoto(recordId, field = "itemPhotoFileId") {
+  Object.assign(applicationState, { openPhotoId: recordId, openPhotoField: field, isPhotoFromCounter: openSheetId() === "store-sheet", isConfirmingPhotoRemoval: false });
   renderPhoto();
   openScreen("photo-sheet");
 }
 function renderPhoto() {
   const record = recordById(applicationState.openPhotoId);
+  const field = applicationState.openPhotoField;
   // Taken off on the other phone while it was open.
-  if (!record || !record.itemPhotoFileId) { goBack(); return; }
+  if (!record || !record[field]) { goBack(); return; }
   elementById("photo-item").textContent = fullName(record);
-  setHtml(elementById("photo-large"), itemPhotoHtml(record));
+  elementById("photo-sheet").setAttribute("aria-label", field === "boxPhotoFileId" ? "Photo of the box" : "Photo of the item");
+  setHtml(elementById("photo-large"), itemPhotoHtml(record, field));
   const button = (action, label, more = "") => '<button type="button" class="app-button' + more + '" data-photo-action="' + action + '">' + label + "</button>";
-  setHtml(elementById("photo-actions"), button("change", "Replace") + (applicationState.isConfirmingPhotoRemoval
+  setHtml(elementById("photo-actions"), applicationState.isPhotoFromCounter ? "" : button("change", "Replace") + (applicationState.isConfirmingPhotoRemoval
     ? '<div class="app-notice app-notice--fault"><p>Remove this photo for everyone? This can\'t be undone.</p><span class="button-row">' + button("remove-yes", "Remove", " app-button--fault") + button("remove-no", "Cancel") + "</span></div>"
     : button("remove", "Remove")));
 }
@@ -2472,9 +2492,10 @@ elementById("photo-actions").addEventListener("click", event => {
   const button = event.target.closest("[data-photo-action]");
   if (!button) return;
   const recordId = applicationState.openPhotoId;
+  const field = applicationState.openPhotoField;
   const action = button.dataset.photoAction;
-  if (action === "change") savePhotoOf(recordId);
-  else if (action === "remove-yes") goBackSteps(1, () => { updateRecord(recordId, { itemPhotoFileId: "" }); showToast("Photo removed"); });
+  if (action === "change") savePhotoOf(recordId, field);
+  else if (action === "remove-yes") goBackSteps(1, () => { updateRecord(recordId, { [field]: "" }); showToast("Photo removed"); });
   else {
     applicationState.isConfirmingPhotoRemoval = action === "remove";
     renderPhoto();
@@ -2534,7 +2555,7 @@ elementById("detail-sheet").addEventListener("click", async event => {
   else if (action === "go-without-code") openStoreQueue([recordId], placeOfRecord(record));
   else if (action === "edit") openAddSheet(record);
   else if (action === "add-receipt") receiptInput.click();
-  else if (action === "add-photo") savePhotoOf(recordId);
+  else if (action === "add-photo") savePhotoOf(recordId, "itemPhotoFileId");
   else if (action === "open-email") openEmailCopy(record);
   // Two taps to delete, so nothing disappears by accident.
   else if (action === "delete" || action === "delete-no") { 
@@ -2636,7 +2657,7 @@ function renderStoreCard() {
       storeSession.returnedIds.length ? '<button type="button" class="app-button" id="store-undo-button">Undo last</button>' : "") +
     '<div class="page store-page" data-return="' + escapeHtml(record.id) + '"><div><h1 class="app-title">' + escapeHtml(isNameHidden ? "A surprise" : fullName(record)) + "</h1>" + (facts ? "<p>" + escapeHtml(facts) + "</p>" : "") +
     (isDoneElsewhere ? '<p class="lead">' + escapeHtml("This " + STATUS_WORDS[record.status] + ".") + "</p>" : "") + "</div>" +
-    boxLineHtml(record) +
+    boxLineHtml(record, isNameHidden) +
     (record.notes ? "<p><b>Note:</b> " + escapeHtml(record.notes) + "</p>" : "") +
     '<div class="ui-card code-panel">' + codeHtml + "</div>" +
     (alsoBring ? "<p>Also hand over " + escapeHtml(alsoBring) + ".</p>" : "") +

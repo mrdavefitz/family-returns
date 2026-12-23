@@ -141,10 +141,14 @@ textarea.app-input { min-height: 96px; resize: vertical; }
 .pile-row:has(.small-photo):has(> .app-button) .app-row b { -webkit-line-clamp: 2; line-height: 1.15; }
 .app-row:has(> .small-photo) { gap: var(--space-8); }
 .photo-button .small-photo { width: 72px; height: 72px; }
+/* The photo of the box, beside the words about it. */
+.box-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); }
+.box-row .box-line { flex: 1; }
+.box-row .app-button { flex: none; gap: var(--space-8); padding: var(--space-4) var(--space-16) var(--space-4) var(--space-4); }
 .item-photo img { display: block; width: 100%; max-height: 60svh; object-fit: contain; border-radius: var(--radius-8); }
 .preview .app-button { width: 100%; }
 /* A tall photo stays inside its square instead of running out of the card. */
-#draft-photo .thumb { grid-template: 100% / 100%; }
+#draft-photo .thumb, #draft-box-photo .thumb { grid-template: 100% / 100%; }
 
 /* ---- One return ---- */
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-8) var(--space-16); margin: 0; }
@@ -167,6 +171,13 @@ textarea.app-input { min-height: 96px; resize: vertical; }
 .store-buttons { margin-top: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: var(--space-8); position: sticky; bottom: 0; background: var(--ground); padding-block: var(--space-8); }
 .store-buttons.single { grid-template-columns: minmax(0, 1fr); }
 .store-buttons .app-button { min-height: 64px; }
+/* On a short phone everything around the code moves closer, so the whole code, at its full size, stays above the button with the photo of the box
+   there too. The code brings its own white edge, so its card needs none above and below. */
+@media (max-height: 700px) and (max-width: 899px) {
+  .store-page { gap: var(--space-8); }
+  .store-page .code-panel { padding-block: 0; }
+  .store-page .box-row .app-button { padding-block: 0; padding-left: 0; overflow: hidden; }
+}
 
 .toast { width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; position: fixed; left: 50%; translate: -50% 0; bottom: calc(var(--menu-height) + var(--space-24) + env(safe-area-inset-bottom, 0px)); z-index: 30; font-size: 16px; padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16); min-height: 56px; }
 .toast .app-button { flex: none; }

@@ -6,7 +6,7 @@
  *
  *   - Every return is one row on the "Returns" tab, one column per field.
  *   - Code pictures and receipts are saved as files in the Drive folder
- *     "Family Returns pictures". So is a photo of the item, in a form Drive can't show (see saveItemPhoto).
+ *     "Family Returns pictures". So is a photo of the item or its box, in a form Drive can't show (see saveItemPhoto).
  *   - A store email that isn't clear is a question on the "Questions" tab, until the person it came to answers it.
  *   - Every request must carry the household key. Anyone without it is refused.
  *
@@ -50,8 +50,10 @@ const RETURN_FIELDS = [
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
-  "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails", "itemPhotoFileId"
+  "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId"
 ];
+/** Photos somebody took: of the item, and of the box it goes back in (see saveItemPhoto). The same list is in app.js. */
+const PHOTO_FIELDS = ["itemPhotoFileId", "boxPhotoFileId"];
 /** Fields stored as true/false, numbers, or lists ("a | b | c") rather than plain text. */
 const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise", "isReplacement", "isBoxed"];
 const NUMBER_FIELDS = ["createdAt", "updatedAt"];
@@ -302,7 +304,7 @@ function takeInChanges(changes) {
   return withSheetLock(() => {
     addMissingColumns();
     // One that can't be taken in must not hold up the others.
-    return changes.map(change => { try { const answer = takeInChange(change); binUnusedItemPhoto(change); return answer; } catch (error) { return { error: String(error && error.message ? error.message : error) }; } });
+    return changes.map(change => { try { const answer = takeInChange(change); binUnusedPhotos(change); return answer; } catch (error) { return { error: String(error && error.message ? error.message : error) }; } });
   });
 }
 /**
@@ -389,11 +391,11 @@ function saveReturn(returnRecord, changedFields, changeTimes) {
     // Deleted a moment ago on the other phone: a change must not bring it back.
     if (Array.isArray(changedFields) && !rowNumber) throw new Error(TAKEN_OFF);
     let saved = Object.assign({}, returnRecord, { changeTimes: {} });
-    let photoBefore = "";
+    let photosBefore = [];
     if (rowNumber) {
       const current = rowToRecord(header, sheet.getRange(rowNumber, 1, 1, header.length).getValues()[0]);
       saved = Object.assign({}, current);
-      photoBefore = current.itemPhotoFileId;
+      photosBefore = PHOTO_FIELDS.map(fieldName => current[fieldName]);
       (changedFields || Object.keys(returnRecord).filter(fieldName => CALENDAR_FIELDS.indexOf(fieldName) < 0))
         .forEach(fieldName => { if (fieldName !== "id") saved[fieldName] = returnRecord[fieldName]; });
       saved.changeTimes = changeTimes || timesAfter(current, saved, returnRecord.changedBy || saved.updatedBy);
@@ -401,7 +403,7 @@ function saveReturn(returnRecord, changedFields, changeTimes) {
     const rowValues = header.map(fieldName => valueToCell(fieldName, saved[fieldName]));
     if (rowNumber) {
       sheet.getRange(rowNumber, 1, 1, rowValues.length).setValues([rowValues]);
-      if (photoBefore !== saved.itemPhotoFileId) binPicture(photoBefore);
+      photosBefore.filter((fileId, index) => fileId !== saved[PHOTO_FIELDS[index]]).forEach(binPicture);
     }
     else {
       // Write straight into the first row after the data. (appendRow of blank cells adds nothing, so it
@@ -1448,7 +1450,7 @@ function deleteReturn(returnId) {
     if (!rowNumber) return;
     const header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
     const row = sheet.getRange(rowNumber, 1, 1, header.length).getValues()[0];
-    ["codeImageFileId", "codeCropFileId", "receiptImageFileId", "itemPhotoFileId"].forEach(fieldName => binPicture(row[header.indexOf(fieldName)]));
+    ["codeImageFileId", "codeCropFileId", "receiptImageFileId"].concat(PHOTO_FIELDS).forEach(fieldName => binPicture(row[header.indexOf(fieldName)]));
     binEmailCopy(row[header.indexOf("emailCopyFileId")]);
     sheet.deleteRow(rowNumber);
   });
@@ -1503,7 +1505,7 @@ function savePicture(dataUrl, fileName) {
 }
 
 /**
- * A photo of the item is kept as text, under a name that says nothing. The folder is in one person's Drive, and a picture
+ * A photo of the item or its box is kept as text, under a name that says nothing. The folder is in one person's Drive, and a picture
  * there shows up by itself among their recent files, which would give the other person's surprise away.
  */
 function saveItemPhoto(dataUrl) {
@@ -1511,16 +1513,18 @@ function saveItemPhoto(dataUrl) {
   return pictureFolder().createFile(Utilities.newBlob(dataUrl, "text/plain", "return-photo.txt")).getId();
 }
 /** A photo that came with a change that didn't count, because the other person's was newer or the return is gone. */
-function binUnusedItemPhoto(change) {
-  const fileId = (change.changes || {}).itemPhotoFileId;
-  if (fileId && (readReturn(change.id) || {}).itemPhotoFileId !== fileId) binPicture(fileId);
+function binUnusedPhotos(change) {
+  const sent = PHOTO_FIELDS.filter(fieldName => (change.changes || {})[fieldName]);
+  if (!sent.length) return;
+  const saved = readReturn(change.id) || {};
+  sent.filter(fieldName => saved[fieldName] !== change.changes[fieldName]).forEach(fieldName => binPicture(change.changes[fieldName]));
 }
 
 /** A phone that saw a return before it became the other person's surprise still knows the photo's id, so who asks counts too. */
 function readPicture(fileId, personName) {
   const blob = pictureFile(fileId).getBlob();
   if (blob.getContentType() === "text/plain") {
-    if (readAllReturns().some(record => record.itemPhotoFileId === fileId && !isVisibleTo(record, personName))) throw new Error("That photo isn't on your list.");
+    if (readAllReturns().some(record => PHOTO_FIELDS.some(fieldName => record[fieldName] === fileId) && !isVisibleTo(record, personName))) throw new Error("That photo isn't on your list.");
     return blob.getDataAsString("UTF-8");
   }
   return "data:" + blob.getContentType() + ";base64," + Utilities.base64Encode(blob.getBytes());

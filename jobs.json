@@ -16,6 +16,7 @@
     { "id": "see-packing", "name": "See what can just be dropped off and what needs a box or a label", "result": "Every return is under how it has to be packed", "maxTaps": 0 },
     { "id": "say-packing", "name": "Say how a return has to be packed", "result": "It moves to that group for everyone", "maxTaps": 4 },
     { "id": "box-up", "name": "Mark a return as boxed, with how to know the box", "result": "Everyone sees it is boxed, and the box is named with its code at the counter", "maxTaps": 2 },
+    { "id": "box-photo", "name": "Box up with a photo of the box", "result": "Everyone can see the box, beside its words and with the code at the counter", "maxTaps": 3 },
     { "id": "take-group", "name": "Take everything that can just be dropped off", "result": "Only those codes are shown at the counter", "maxTaps": 3 },
     { "id": "refund", "name": "Say a refund arrived", "result": "The return is finished", "maxTaps": 2 },
     { "id": "answer-email", "name": "Answer an unclear store email", "result": "The return is finished, and the next question or the next store is on screen", "maxTaps": 2 },
