@@ -322,6 +322,41 @@ const carryOut = {
     await app.waitFor("not boxed any more", () => app.find("mattress-2").isBoxed === false && app.find("mattress-2").boxDetails === "Brown box, marked B");
     app.taps = taps;
   },
+  async "box-photo"(app) {
+    const addPhoto = async () => { const picking = app.page.waitForEvent("filechooser"); await app.tap("text=Add a photo of the box"); await (await picking).setFiles(samplePicture()); await app.page.locator("#draft-box-photo img").waitFor(); };
+    await app.tap("[data-edit-step=box][data-return-id=mattress-2]");
+    await addPhoto();
+    await checkScreen(app);
+    await app.tap("text=Boxed and ready");
+    await app.waitFor("the photo is saved", () => app.find("mattress-2").isBoxed === true && Boolean(app.sheet.pictures[app.find("mattress-2").boxPhotoFileId]));
+    const taps = app.taps;
+    if (await app.page.locator("[data-open-return=mattress-2] .small-photo").count()) throw new Error("the list shows the box instead of the item");
+    // Beside the item's own photo, and with nobody having described the box.
+    await app.tap("[data-open-return=mattress-2]");
+    await app.page.locator("#detail-box:has-text('Box: see the photo') .small-photo img").waitFor();
+    await checkScreen(app);
+    await app.tap("text=See box");
+    await app.page.locator("#photo-actions >> text=Replace").waitFor();
+    await checkScreen(app);
+    await app.page.goBack();
+    // At the counter, with as many words as people write: the code still fits, and Back comes back to it.
+    Object.assign(app.find("mattress-2"), { boxDetails: "Big brown box, blue tape, marked B" });
+    await app.page.goBack();
+    await app.refresh();
+    await app.tap(".tick:has([data-tick=mattress-2])");
+    await app.tap(showCodes);
+    await app.page.locator("#store-content .box-row:has-text('marked B') .small-photo img").waitFor();
+    await checkCounter(app);
+    await checkScreen(app);
+    await app.tap("text=See box");
+    const fits = await app.page.locator("#photo-large img").evaluate(async image => { await image.decode(); return image.getBoundingClientRect().bottom <= window.innerHeight; });
+    if (!fits) throw new Error("the photo doesn't fit on the screen");
+    if (await app.page.locator("#photo-actions button").count()) throw new Error("the counter offers more than the way back");
+    await checkScreen(app);
+    await app.tap("#photo-sheet [data-go-back]");
+    await checkCounter(app);
+    app.taps = taps;
+  },
   async "undo"(app) {
     await app.tap(showCodes);
     await app.tap("#store-done-button");

@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=29">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=29">
-<link rel="stylesheet" href="styles.css?v=29">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=30">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=30">
+<link rel="stylesheet" href="styles.css?v=30">
 </head>
 <body>
 
@@ -142,7 +142,8 @@
       <p id="box-label-hint">Stick the printed label on it too.</p>
       <div><label class="app-label" for="box-details-input">How will you know the box?</label>
       <input type="text" class="app-input" id="box-details-input" placeholder="Brown box, blue tape, marked A" autocomplete="off"></div>
-      <p>Shows with the code at the counter. You can leave it empty.</p>
+      <div id="draft-box-photo"></div>
+      <p>The words and the photo show with the code at the counter. You can leave both empty.</p>
       <button type="button" class="app-button" id="not-boxed-button">It's not boxed yet</button>
     </div>
     <div class="stack" data-step="when">
@@ -199,7 +200,7 @@
   <details class="ui-card app-fold" id="detail-more"><summary>More</summary><div class="fold-body" id="detail-more-actions"></div></details>
 </div></section>
 
-<!-- The photo of the item, as big as fits. Opens from the return. -->
+<!-- The photo of the item or its box, as big as fits. Opens from the return, and the box also at the counter. -->
 <section class="sheet sheet--focus" id="photo-sheet" hidden aria-label="Photo of the item">
   <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
   <div class="page"><h1 class="app-title" id="photo-item"></h1><div class="ui-card item-photo" id="photo-large"></div><div class="stack" id="photo-actions"></div></div>
@@ -235,7 +236,7 @@
 
 <div role="status"><div class="ui-toast toast" id="toast" hidden><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div></div>
 
-<script src="qrcode.js?v=29"></script>
-<script src="app.js?v=29"></script>
+<script src="qrcode.js?v=30"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

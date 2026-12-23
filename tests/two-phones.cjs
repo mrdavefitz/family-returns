@@ -439,6 +439,65 @@ const situations = {
     await until("saved with its photo", () => kettle() && kettle().itemPhotoFileId);
     mustBe("one photo in Drive", Object.keys(sheet.files), [kettle().itemPhotoFileId]);
   },
+  async "A photo of the box added with no signal shows at the counter on the other phone, and a surprise's only once its name is shown"({ sheet, sam, alex }) {
+    const pick = async (phone, selector) => { const picking = phone.page.waitForEvent("filechooser"); await phone.tap(selector); await (await picking).setFiles(samplePicture()); };
+    await onTheSheet(sheet, "tripod", { packingNeeded: "box", ownedBy: "Sam" });
+    await Promise.all([sam.refresh(), alex.refresh()]);
+    await sam.page.locator("[data-edit-step=box][data-return-id=tripod]").waitFor();
+    sam.signal.isOn = false;
+    await sam.tap("[data-edit-step=box][data-return-id=tripod]");
+    await pick(sam, "text=Add a photo of the box");
+    await sam.page.locator("#draft-box-photo img").waitFor();
+    await sam.tap("text=Boxed and ready");
+    await sam.page.locator("[data-edit-step=box][data-return-id=tripod]").waitFor({ state: "detached" });
+    await sam.page.reload();
+    sam.signal.isOn = true;
+    await sam.refresh();
+    await until("it arrives", () => sheet.find("tripod").boxPhotoFileId && sheet.find("tripod").isBoxed);
+    const first = sheet.find("tripod").boxPhotoFileId;
+    await alex.refresh();
+    // Loaded ahead, so it is there without signal.
+    await until("on the other phone", () => alex.page.evaluate(fileId => new Promise(resolve => {
+      const request = indexedDB.open("family-returns-pictures", 1);
+      request.onsuccess = () => { const all = request.result.transaction("pictures").objectStore("pictures").getAllKeys(); all.onsuccess = () => resolve(all.result.includes(fileId)); };
+    }), first));
+    alex.signal.isOn = false;
+    await alex.page.reload();
+    await alex.open("tripod");
+    await alex.page.locator("#detail-box .small-photo img").waitFor();
+    alex.signal.isOn = true;
+    // A new photo shows on the return as soon as you are back on it.
+    const small = () => alex.page.locator("#detail-box .small-photo img").getAttribute("src");
+    const smallBefore = await small();
+    await alex.tap("text=See box");
+    const picking = alex.page.waitForEvent("filechooser");
+    await alex.tap("[data-photo-action=change]");
+    await (await picking).setFiles({ name: "box.png", mimeType: "image/png", buffer: await alex.page.locator("#photo-sheet").screenshot() });
+    await alex.waitForToast("Photo saved");
+    await alex.page.goBack();
+    await until("the new one beside the box", async () => (await small()) !== smallBefore);
+    await until("the old one is gone", () => sheet.find("tripod").boxPhotoFileId !== first && !sheet.files[first]);
+    await onTheSheet(sheet, "tripod", { isSurprise: true, ownedBy: "Sam" });
+    await Promise.all([sam.refresh(), alex.refresh()]);
+    await sam.tap("[data-open-surprises]");
+    mustBe("not with the surprises", await sam.page.locator("#surprises-list .small-photo").count(), 0);
+    await sam.page.goBack();
+    await sam.page.evaluate(() => { location.hash = "#store"; });
+    await sam.page.locator("[data-store-ids*=tripod]").waitFor();
+    await sam.tap("[data-store-ids*=tripod]");
+    for (let count = 0; count < 9 && !await sam.page.locator("#store-content [data-return=tripod]").count(); count++) await sam.tap("#store-skip-button");
+    mustBe("hidden", await sam.page.locator("#store-content h1").textContent(), "A surprise");
+    mustBe("with the photo of its box", await sam.page.locator("#store-content >> text=See box").count(), 0);
+    await sam.tap("text=Show what it is");
+    await sam.tap("text=See box");
+    // Handed over on another phone while the photo is open: the counter says so when you are back.
+    await sam.page.locator("#photo-large img").waitFor();
+    await onTheSheet(sheet, "tripod", { status: "returned", returnedOn: dateFromToday(0), returnedBy: "Alex" });
+    await sam.refresh();
+    await sam.page.waitForTimeout(400);
+    await sam.page.goBack();
+    await sam.page.locator("#store-content >> text=was already marked as returned").waitFor();
+  },
   async "A new phone offers the names on the list, and spelling can't make a second person"({ browser, address, sheet }) {
     const phone = await openPhone(browser, address, sheet, "");
     await phone.page.locator("#person-name-chips >> text=Alex").waitFor();
