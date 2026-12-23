@@ -19,6 +19,8 @@
     { "id": "take-group", "name": "Take everything that can just be dropped off", "result": "Only those codes are shown at the counter", "maxTaps": 3 },
     { "id": "refund", "name": "Say a refund arrived", "result": "The return is finished", "maxTaps": 2 },
     { "id": "answer-email", "name": "Answer an unclear store email", "result": "The return is finished, and the next question or the next store is on screen", "maxTaps": 2 },
+    { "id": "add-photo", "name": "Add a photo of the item to a return", "result": "Everyone sees it in the list and beside the name", "maxTaps": 2 },
+    { "id": "see-photo", "name": "See which item it is", "result": "The photo is on screen, as big as fits", "maxTaps": 2 },
     { "id": "edit", "name": "Change a return", "result": "The change is saved for everyone", "maxTaps": 5 },
     { "id": "keep", "name": "Decide to keep something", "result": "It is off the list", "maxTaps": 3 },
     { "id": "surprise", "name": "Hand over a surprise", "result": "Its code is on screen, and its name was never on a list", "maxTaps": 2 },

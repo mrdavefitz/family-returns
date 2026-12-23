@@ -53,7 +53,7 @@ function sampleReturns() {
   const noCode = { codeFormat: "", codeText: "" };
   return [
     toReturn("camera", "Instant camera film, twin pack", "Alex", { packingNeeded: "boxAndLabel", ...noCode, deadlineDate: dateFromToday(-34), refundAmount: "21" }),
-    toReturn("sealer", "Kitchen bag sealer", "Sam", { packingNeeded: "box", refundAmount: "131.44" }),
+    toReturn("sealer", "Kitchen bag sealer", "Sam", { itemPhotoFileId: "photo", packingNeeded: "box", refundAmount: "131.44" }),
     toReturn("cover", "Floor cord cover, self adhesive, extra long, brown", "Sam", { packingNeeded: "none", refundAmount: "18.31" }),
     toReturn("mattress-1", "Double camping mattress, extra thick, forest green", "Sam", { packingNeeded: "box", refundAmount: "161.61" }),
     toReturn("mattress-2", "Double camping mattress, extra thick, forest green", "Sam", { packingNeeded: "box", refundAmount: "161.61" }),
@@ -62,7 +62,7 @@ function sampleReturns() {
     toReturn("blower", "Mini air blower", "Alex", { packingNeeded: "boxAndLabel", ...noCode, refundAmount: "34.90" }),
     toReturn("nameless-1", "Return from Amazon (check the email)", "Alex", { packingNeeded: "none", refundAmount: "75.62" }),
     toReturn("nameless-2", "Return from Amazon (check the email)", "Alex", { packingNeeded: "none", refundAmount: "102.26" }),
-    toReturn("shorts", "Running shorts", "Alex", { packingNeeded: "none", refundAmount: "27.91" }),
+    toReturn("shorts", "Running shorts", "Alex", { itemPhotoFileId: "photo", packingNeeded: "none", refundAmount: "27.91" }),
     toReturn("sheets", "Queen sheet set", "Alex", { packingNeeded: "none", refundAmount: "37.70" }),
     toReturn("comforter", "Fleece comforter", "Alex", { packingNeeded: "none", dropOffPlace: "FedEx", deadlineDate: dateFromToday(-30), ...noCode }),
     toReturn("pad", "Sleeping pad", "Sam", { packingNeeded: "box", dropOffPlace: "FedEx", storeName: "Walmart", deadlineDate: dateFromToday(13), refundAmount: "129.29" }),
@@ -76,7 +76,7 @@ const UPS_COUNT = 12;
 async function openApp(browser, address, screenName, colorScheme, returns = sampleReturns()) {
   const { menuHeight, ...screen } = SCREENS[screenName];
   const context = await browser.newContext({ ...screen, colorScheme });
-  const sheet = { returns, questions: [], pictures: {}, hasSignal: true };
+  const sheet = { returns, questions: [], pictures: { photo: "data:image/png;base64," + samplePicture().buffer.toString("base64") }, hasSignal: true };
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
   await context.route("https://script.google.com/**", async route => {
     if (!sheet.hasSignal) { await route.abort(); return; }
@@ -239,6 +239,24 @@ const carryOut = {
     await app.tap("#packing-chips >> text=Box and label");
     await app.tap("text=Save changes");
     await app.waitFor("the packing is saved", () => app.find("motor").packingNeeded === "boxAndLabel");
+  },
+  async "add-photo"(app) {
+    await app.tap("[data-open-return=cover]");
+    const picking = app.page.waitForEvent("filechooser");
+    await app.tap("text=Add a photo of the item");
+    await (await picking).setFiles(samplePicture());
+    await app.waitFor("the photo is saved", () => Boolean(app.sheet.pictures[app.find("cover").itemPhotoFileId]));
+    await app.page.locator("#detail-photo img").waitFor();
+    await checkScreen(app);
+    await app.page.goBack();
+    await app.page.locator("[data-open-return=cover] .small-photo img").waitFor();
+  },
+  async "see-photo"(app) {
+    await app.tap("[data-open-return=sealer]");
+    await checkScreen(app);
+    await app.tap("[data-open-photo]");
+    const fits = await app.page.locator("#photo-large img").evaluate(async image => { await image.decode(); return image.getBoundingClientRect().bottom <= window.innerHeight; });
+    if (!fits) throw new Error("the photo doesn't fit on the screen");
   },
   async "answer-email"(app) {
     const question = { storeName: "Target", sentOn: dateFromToday(-1), emailCopyFileId: "email", sentence: "A credit has been arranged for your order.", about: "" };

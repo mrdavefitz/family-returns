@@ -4,7 +4,7 @@
    - Shows an alert when the Sheet says a return was added for this phone's person (see PhoneAlerts.gs). */
 "use strict";
 
-const APP_VERSION = "28";   // the same number as ?v= in index.html
+const APP_VERSION = "29";   // the same number as ?v= in index.html
 const APP_CACHE_NAME = "family-returns-app-v" + APP_VERSION;
 const SHARED_PICTURE_CACHE_NAME = "family-returns-shared";
 const VERSIONED_FILES = ["ui-spec/dist/standard.css", "ui-spec/dist/apps.css", "styles.css", "qrcode.js", "app.js"].map(file => file + "?v=" + APP_VERSION);
