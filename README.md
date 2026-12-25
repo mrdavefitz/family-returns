@@ -18,7 +18,7 @@ A shared list of things to send back, for two Android phones. Snap or share the 
         ├── "Questions" tab: store emails that aren't clear, until somebody answers
         └── Drive folder: code screenshots, cropped codes, receipts
 
- Gmail watcher (apps-script/GmailWatch.gs, every 5 minutes, one in each person's own Google account)
+ Gmail watcher (apps-script/GmailWatch.gs, every minute from 9 AM to 5 PM and every 5 minutes otherwise, one in each person's own Google account)
         ├── reads Gmail (read only) and adds new returns with their code
         ├── moves them on when the store says: dropped off, refunded, not received, charged
         └── asks in the app when nobody can tell what the store means

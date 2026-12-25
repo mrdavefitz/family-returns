@@ -84,6 +84,11 @@ function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail
   const pokes = [];
   const gmailReads = [];
   const logged = [];
+  const timers = [];
+  /** What time of day it is for the timers: evening, whenever the tests run. A test can change it. */
+  const clock = { hour: 20 };
+  /** Whether a check of Gmail is going on. */
+  const checks = { isBusy: false };
   const signed = buffer => [...buffer].map(byte => (byte > 127 ? byte - 256 : byte));
   const blob = (bytes, type, name) => ({ name, getBytes: () => signed(bytes), getContentType: () => type, getDataAsString: () => bytes.toString("utf8"), bytes, type });
   const file = fileId => {
@@ -112,12 +117,19 @@ function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail
     SpreadsheetApp: {
       flush() {}, openById: () => spreadsheet, getActiveSpreadsheet: () => spreadsheet },
     PropertiesService: { getScriptProperties: () => ({ getProperty: name => properties[name] ?? null, setProperty: (name, value) => { if (String(value).length > 9 * 1024) throw new Error("Argument too large: value"); properties[name] = value; }, deleteProperty: name => { delete properties[name]; } }) },
-    LockService: { getScriptLock: () => ({ waitLock() { isLocked = true; }, tryLock: () => (isLocked = true), releaseLock() { isLocked = false; } }) },
+    // Google's timers, as { handler, minutes }. Tests start them by hand.
+    ScriptApp: {
+      getProjectTriggers: () => timers.map(timer => ({ timer, getHandlerFunction: () => timer.handler })),
+      deleteTrigger: trigger => { timers.splice(timers.indexOf(trigger.timer), 1); },
+      newTrigger: handler => ({ timeBased: () => ({ everyMinutes: minutes => ({ create() { timers.push({ handler, minutes }); } }) }) }),
+      getService: () => ({ getUrl: () => "https://script.google.com/macros/s/sample/exec" })
+    },
+    LockService: { getUserLock: () => ({ tryLock: () => !checks.isBusy && (checks.isBusy = true), releaseLock() { checks.isBusy = false; } }), getScriptLock: () => ({ waitLock() { isLocked = true; }, tryLock: () => (isLocked = true), releaseLock() { isLocked = false; } }) },
     CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
     ContentService: { MimeType: { JSON: "json" }, createTextOutput: text => ({ text, setMimeType() { return this; } }) },
     Session: { getScriptTimeZone: () => "" },
     Utilities: {
-      formatDate, computeDigest: digest, DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, getUuid: () => crypto.randomUUID(),
+      formatDate: (date, zone, pattern) => (pattern === "H" ? String(clock.hour) : formatDate(date, zone, pattern)), computeDigest: digest, DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, getUuid: () => crypto.randomUUID(),
       base64Encode: bytes => Buffer.from(bytes).toString("base64"), base64EncodeWebSafe: bytes => Buffer.from(bytes).toString("base64url"),
       base64Decode: text => signed(Buffer.from(text, "base64")), base64DecodeWebSafe: text => signed(Buffer.from(text, "base64url")),
       newBlob: (bytes, type, name) => blob(Buffer.from(bytes), type, name)
@@ -174,7 +186,7 @@ function createStandInSheet({ returns = [], rows, files = {}, phones = [], gmail
     answer(body) { context.requestBody = body; return JSON.parse(run("doPost({ postData: { contents: requestBody } })").text); },
     all: () => JSON.parse(JSON.stringify(run("readAllReturns()"))),
     find(returnId) { return this.all().find(record => record.id === returnId); },
-    calendar, pokes, problems, files: savedFiles, fileNames, gmail, gmailReads, logged, properties, run, services: context
+    calendar, pokes, problems, files: savedFiles, fileNames, gmail, gmailReads, logged, timers, clock, checks, properties, run, services: context
   };
 }
 
