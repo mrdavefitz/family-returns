@@ -58,7 +58,7 @@ She doesn't need a Claude account, and she doesn't need access to Dave's Sheet o
 
 ## Part 4. Your wife's return emails (her, on a computer, about 10 minutes, once)
 
-A small script in her own Google account reads her Gmail (read only) every 5 minutes and sends each new return to the family list, listed under her name. Her emails never go to Dave's inbox, so surprises stay surprises. Apps Script only works on a computer.
+A small script in her own Google account reads her Gmail (read only) every minute from 9 AM to 5 PM, every 5 minutes otherwise, and sends each new return to the family list, listed under her name. Her emails never go to Dave's inbox, so surprises stay surprises. Apps Script only works on a computer.
 
 1. Signed in as her, open **script.google.com** and click **New project**. Rename it (top left) to **Family Returns watcher**.
 2. Click the **gear** (Project Settings) and tick **Show "appsscript.json" manifest file in editor**.
@@ -67,13 +67,13 @@ A small script in her own Google account reads her Gmail (read only) every 5 min
 5. Click **+** next to Files > **Script**, name it **GmailWatch**, and paste in [apps-script/GmailWatch.gs](apps-script/GmailWatch.gs).
 6. In Code.gs, type her first name between the quotes of `PERSON_WHOSE_GMAIL_THIS_IS` (the same name as on her phone), and paste the connect link between the quotes of `CONNECT_LINK`. Press **Ctrl+S**.
 7. Click **GmailWatch.gs**, pick **startWatchingGmail** in the function list at the top, and click **Run**. Google asks for permission: **Review permissions**, pick her account, then **Advanced > Go to Family Returns watcher (unsafe)** (it says "unsafe" only because the script is her own and not published), then **Allow**. It asks to read her Gmail (read only), run on a timer, and connect to the web app.
-8. The log at the bottom says "Watching Gmail for returns every 5 minutes." Any return emails from the last 3 days show up on both phones under her name.
+8. The log at the bottom says "Watching Gmail for returns every 5 minutes, and every minute from 9:00 to 17:00." Any return emails from the last 3 days show up on both phones under her name.
 
 To stop it, she runs **stopWatchingGmail** the same way.
 
 ## Reminders
 
-- New returns arrive within about 5 minutes of the store's email. When the store says a return was dropped off or refunded, it moves on by itself. When the store says it never got something back, both the app and an alert say so, with the last day and the amount.
+- New returns arrive within about a minute of the store's email from 9 AM to 5 PM, and within about 5 minutes otherwise. When the store says a return was dropped off or refunded, it moves on by itself. When the store says it never got something back, both the app and an alert say so, with the last day and the amount.
 - The 6:40 PM daily check still runs as a backup, and makes sure each deadline is on the **Family** Google Calendar, two days early, with a phone alert at 9 AM the day before.
 - On each phone open **Google Calendar > ☰** and make sure **Family** is ticked.
 

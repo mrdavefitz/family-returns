@@ -815,22 +815,54 @@ const situations = {
   "The second person's own script, set up with the connect link, sends their returns by itself"() {
     const vm = require("vm"), fs = require("fs"), path = require("path");
     const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-    const timers = [];
-    const ScriptApp = { getProjectTriggers: () => [], newTrigger: name => { timers.push(name); return { timeBased: () => ({ everyMinutes: () => ({ create() {} }) }) }; }, getService: () => ({ getUrl: () => "https://script.google.com/macros/s/sample/exec" }) };
     const main = createStandInSheet({});
-    main.services.ScriptApp = ScriptApp;
     main.run("showConnectLink()");
     const connectLink = main.logged.find(line => /#connect=/.test(line));
-    const inbox = createStandInSheet({ gmail: [started({ item: "Wool Scarf" })] }).services;
-    const alone = vm.createContext({ console, Logger: inbox.Logger, Utilities: inbox.Utilities, Session: inbox.Session, Gmail: inbox.Gmail, PropertiesService: inbox.PropertiesService, LockService: inbox.LockService, ScriptApp,
+    const own = createStandInSheet({ gmail: [started({ item: "Wool Scarf" })] }), inbox = own.services;
+    const alone = vm.createContext({ console, Logger: inbox.Logger, Utilities: inbox.Utilities, Session: inbox.Session, Gmail: inbox.Gmail, PropertiesService: inbox.PropertiesService, LockService: inbox.LockService, ScriptApp: inbox.ScriptApp,
       UrlFetchApp: { fetch: (address, request) => { mustBe("sent to", address, "https://script.google.com/macros/s/sample/exec"); const answer = JSON.stringify(main.answer(request.payload)); return { getContentText: () => answer, getResponseCode: () => 200 }; } } });
     vm.runInContext(read("apps-script/GmailWatch.gs") + "\n" + read("apps-script-for-a-second-person/SendToFamilyReturns.gs").replace('PERSON_WHOSE_GMAIL_THIS_IS = ""', 'PERSON_WHOSE_GMAIL_THIS_IS = "Alex"').replace('CONNECT_LINK = ""', "CONNECT_LINK = " + JSON.stringify(connectLink)), alone);
     vm.runInContext("startWatchingGmail()", alone);
     mustBe("on the list", main.all().map(record => [record.itemName, record.ownedBy, record.status]), [["Wool Scarf", "Alex", "toReturn"]]);
-    mustBe("its timer", timers.map(name => vm.runInContext("typeof " + name, alone)), ["function"]);
-    timers.length = 0;
+    const handlers = ofSheet => ofSheet.timers.map(timer => timer.handler);
+    mustBe("its timer", handlers(own), ["checkGmailForReturns"]);
     main.run("startWatchingGmail(); startPhoneAlerts()");
-    mustBe("the Sheet's timers", timers.map(name => main.run("typeof " + name)), ["function", "function"]);
+    mustBe("the Sheet's timers", handlers(main), ["checkGmailForReturns", "sendAlertsForNewReturns"]);
+    own.timers.concat(main.timers).forEach(timer => mustBe(timer.handler, main.run("typeof " + timer.handler), "function"));
+  },
+  "Gmail is checked every minute from 9 to 5 and every 5 minutes otherwise, one check at a time"() {
+    const gmail = [];
+    const sheet = createStandInSheet({ gmail });
+    sheet.clock.hour = 8;
+    const timers = () => sheet.timers.map(timer => timer.handler + " " + timer.minutes);
+    const slow = "checkGmailForReturns 5", fast = "checkGmailInWorkingHours 1";
+    const check = (atHour, name = "checkGmailForReturns") => { sheet.clock.hour = atHour; sheet.run(name + "()"); };
+    sheet.run("startWatchingGmail()");
+    mustBe("at 8", timers(), [slow]);
+    check(9); mustBe("at 9", timers(), [slow, fast]);
+    check(16); check(16); mustBe("until 5", timers(), [slow, fast]);
+    // In working hours only the every-minute one reads Gmail.
+    gmail.push(started({ item: "Wool Scarf" }));
+    check(16); mustBe("left to the other one", sheet.all().length, 0);
+    check(16, "checkGmailInWorkingHours"); mustBe("read", sheet.all().length, 1);
+    check(17); mustBe("at 5", timers(), [slow]);
+    check(0); mustBe("at midnight", timers(), [slow]);
+    // A busy check is left alone, and one that Google wouldn't give a timer still reads.
+    gmail.push(started({ item: "Desk Fan", product: "B0AAAAAAA2", number: "NUM2", order: "111-0000002-0000002" }));
+    sheet.checks.isBusy = true;
+    check(18); mustBe("busy", sheet.all().length, 1);
+    let refused = "";
+    try { sheet.run("recheckRecentEmails()"); } catch (error) { refused = error.message; }
+    mustSay("by hand while busy", refused, /still busy/);
+    if (!sheet.properties.GMAIL_WATCH_HANDLED_MESSAGES) throw new Error("a refused recheck forgot what was read");
+    sheet.checks.isBusy = false;
+    const newTrigger = sheet.services.ScriptApp.newTrigger;
+    sheet.services.ScriptApp.newTrigger = () => { throw new Error("no timer today"); };
+    check(10); mustBe("no timer, still read", [timers(), sheet.all().length, sheet.checks.isBusy], [[slow], 2, false]);
+    sheet.services.ScriptApp.newTrigger = newTrigger;
+    check(10); mustBe("the timer comes back", timers(), [slow, fast]);
+    sheet.run("startWatchingGmail()"); mustBe("started again", timers(), [slow, fast]);
+    sheet.run("stopWatchingGmail()"); mustBe("off", timers(), []);
   }
 };
 

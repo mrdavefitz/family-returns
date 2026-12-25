@@ -2,7 +2,7 @@
  * Family Returns: the Gmail watcher for the second person in the household.
  *
  * This small Apps Script project lives in the second person's own Google account. It reads that person's
- * Gmail every 5 minutes with GmailWatch.gs (the very same file the main Sheet uses), and sends each return
+ * Gmail every minute from 9 AM to 5 PM, and every 5 minutes otherwise, with GmailWatch.gs (the very same file the main Sheet uses), and sends each return
  * it finds to the family list through the web app, using the connect link.
  *
  *   - Gmail is only READ (see appsscript.json). Nothing is sent, labelled, archived or deleted.

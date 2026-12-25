@@ -1,7 +1,7 @@
 /**
  * Family Returns: the Gmail watcher.
  *
- * Every 5 minutes this looks for emails about returns (Amazon, Target, Walmart and most other stores).
+ * Every minute from 9 AM to 5 PM, and every 5 minutes the rest of the day, this looks for emails about returns (Amazon, Target, Walmart and most other stores).
  *   - A return was started: it goes on the Returns tab straight away, with the QR code picture when the email has one.
  *   - It was dropped off, received or refunded: the return on the list moves on by itself.
  *   - The store says it hasn't got it back, or has charged for it: the return comes back with that warning on it.
@@ -31,6 +31,8 @@
 const GMAIL_SEARCH =
   'newer_than:3d -from:me -in:spam -in:trash (subject:(return OR returned OR returns OR refund OR refunded OR "refund\'s" OR "return\'s" OR returning OR "drop off" OR "drop-off" OR RMA OR exchange OR replacement OR charge OR charged OR unreturned OR "store credit" OR credited OR "send back" OR "received your" OR "got your" OR "shipping label" OR "final notice" OR "empty box") OR "return label" OR "return code" OR "drop off by" OR "original item" OR "haven\'t received your" OR "received your item" OR "not been returned" OR "is not returned")';
 const MINUTES_BETWEEN_CHECKS = 5;
+/** From 9 AM up to 5 PM (in the time zone of appsscript.json), every day, a second timer checks every minute. */
+const WORKING_HOURS = { from: 9, to: 17 };
 const HANDLED_MESSAGES_PROPERTY = "GMAIL_WATCH_HANDLED_MESSAGES";
 /** How far a look back over older emails has come: { sentAt, failed: [message ids] }. Gone when it is finished. */
 const LOOK_BACK_PROPERTY = "GMAIL_WATCH_LOOK_BACK";
@@ -40,6 +42,8 @@ const READING_MESSAGE_PROPERTY = "GMAIL_WATCH_READING";
 const HANDLED_MESSAGES_TO_REMEMBER = 400;
 /** Google stops a script after 6 minutes. A long check stops by itself before that, so it can say where it was. */
 const LONGEST_CHECK_MILLISECONDS = 4.5 * 60 * 1000;
+/** How long a check you start by hand waits for one that is busy. Short, so that enough of the 6 minutes is left. */
+const LONGEST_WAIT_MILLISECONDS = 60 * 1000;
 
 /** Store names from the sender's address, for stores whose emails don't say it plainly. */
 const STORES_BY_SENDER_DOMAIN = {
@@ -49,18 +53,20 @@ const STORES_BY_SENDER_DOMAIN = {
   "lowes.com": "Lowe's", "macys.com": "Macy's", "ikea.com": "IKEA", "chewy.com": "Chewy", "ebay.com": "eBay"
 };
 
-/** Turns on the 5-minute check, then runs it once now. Safe to run again. */
+/** Turns on the 5-minute check, then runs it once now, which also starts the one for working hours. Safe to run again. */
 function startWatchingGmail() {
   stopWatchingGmail();
   ScriptApp.newTrigger("checkGmailForReturns").timeBased().everyMinutes(MINUTES_BETWEEN_CHECKS).create();
   checkGmailForReturns();
-  Logger.log("Watching Gmail for returns every " + MINUTES_BETWEEN_CHECKS + " minutes.");
+  Logger.log("Watching Gmail for returns every " + MINUTES_BETWEEN_CHECKS + " minutes, and every minute from " + WORKING_HOURS.from + ":00 to " + WORKING_HOURS.to + ":00.");
 }
 
 /** Reads the last 3 days of return emails again, for example after the reading rules improve. Nothing is duplicated. */
 function recheckRecentEmails() {
-  PropertiesService.getScriptProperties().deleteProperty(HANDLED_MESSAGES_PROPERTY);
-  checkGmailForReturns();
+  oneCheckAtATime(LONGEST_WAIT_MILLISECONDS, () => {
+    PropertiesService.getScriptProperties().deleteProperty(HANDLED_MESSAGES_PROPERTY);
+    readNewEmails();
+  });
 }
 
 /**
@@ -69,6 +75,9 @@ function recheckRecentEmails() {
  * was, and the log says which of the two it is. Imports are never marked as surprises: only a person does that, in the app.
  */
 function checkOlderEmails() {
+  oneCheckAtATime(LONGEST_WAIT_MILLISECONDS, lookBackOverOlderEmails);
+}
+function lookBackOverOlderEmails() {
   const properties = PropertiesService.getScriptProperties();
   const lookBack = Object.assign({ sentAt: 0, failed: [] }, JSON.parse(properties.getProperty(LOOK_BACK_PROPERTY) || "{}"));
   // The search counts in whole seconds, so the second it stopped in is read again.
@@ -88,15 +97,55 @@ function checkOlderEmails() {
     : "Read every return email of the last 30 days.");
 }
 
-/** Turns the check off. */
+/** Turns the check off, both timers. */
 function stopWatchingGmail() {
   ScriptApp.getProjectTriggers()
-    .filter(trigger => trigger.getHandlerFunction() === "checkGmailForReturns")
+    .filter(trigger => ["checkGmailForReturns", "checkGmailInWorkingHours"].indexOf(trigger.getHandlerFunction()) >= 0)
     .forEach(trigger => ScriptApp.deleteTrigger(trigger));
 }
 
-/** The 5-minute check. Only messages not handled before are opened. */
+/** The 5-minute check. It is never switched off, so whatever happens to the timer for working hours, this one brings it back. */
 function checkGmailForReturns() {
+  let isEveryMinute = false;
+  try {
+    isEveryMinute = keepWorkingHoursTimer();
+  } catch (error) {
+    console.error("Couldn't set the timer for working hours: " + error);
+  }
+  // The other timer is already checking, and Google only gives all timers together 90 minutes a day.
+  if (!isEveryMinute) oneCheckAtATime(0, readNewEmails);
+}
+
+/** The check of every minute, in working hours. */
+function checkGmailInWorkingHours() {
+  oneCheckAtATime(0, readNewEmails);
+}
+
+/** Starts the every-minute timer when working hours begin and takes it away when they end. Answers whether it was already running and should be. */
+function keepWorkingHoursTimer() {
+  const hour = Number(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "H"));
+  const isWorkingHours = hour >= WORKING_HOURS.from && hour < WORKING_HOURS.to;
+  const timers = ScriptApp.getProjectTriggers().filter(trigger => trigger.getHandlerFunction() === "checkGmailInWorkingHours");
+  if (isWorkingHours && !timers.length) ScriptApp.newTrigger("checkGmailInWorkingHours").timeBased().everyMinutes(1).create();
+  if (!isWorkingHours) timers.forEach(trigger => ScriptApp.deleteTrigger(trigger));
+  return isWorkingHours && timers.length > 0;
+}
+
+/**
+ * A check with many emails takes longer than a minute. The next one then leaves it alone (waits 0) instead of reading the
+ * same emails at the same time. Not the lock of the Sheet (withSheetLock in Code.gs): phones needn't wait for a check.
+ */
+function oneCheckAtATime(longestWait, check) {
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(longestWait)) {
+    if (longestWait) throw new Error("Another check is still busy. Run this again in a few minutes.");
+    return;
+  }
+  try { check(); } finally { lock.releaseLock(); }
+}
+
+/** Only messages not handled before are opened. */
+function readNewEmails() {
   const properties = PropertiesService.getScriptProperties();
   const handledMessageIds = JSON.parse(properties.getProperty(HANDLED_MESSAGES_PROPERTY) || "[]");
   const newMessageIds = messageIdsFound(GMAIL_SEARCH, HANDLED_MESSAGES_TO_REMEMBER).filter(id => handledMessageIds.indexOf(id) < 0);
