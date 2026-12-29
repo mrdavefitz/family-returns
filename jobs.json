@@ -25,6 +25,10 @@
     { "id": "see-photo", "name": "See which item it is", "result": "The photo is on screen, as big as fits", "maxTaps": 2 },
     { "id": "edit", "name": "Change a return", "result": "The change is saved for everyone", "maxTaps": 5 },
     { "id": "keep", "name": "Decide to keep something", "result": "It is off the list", "maxTaps": 3 },
+    { "id": "make-pre-return", "name": "Mark a return as a pre-return, not decided yet", "result": "It is under Pre-returns and out of the codes for everyone", "maxTaps": 2 },
+    { "id": "add-pre-return", "name": "Add a return as a pre-return", "result": "It is under Pre-returns for everyone, and in no pile", "maxTaps": 8 },
+    { "id": "decide-return", "name": "Decide that a pre-return goes back", "result": "It is in its store's pile, with its code", "maxTaps": 2 },
+    { "id": "decide-keep", "name": "Decide to keep a pre-return", "result": "It is off the list", "maxTaps": 2 },
     { "id": "surprise", "name": "Hand over a surprise", "result": "Its code is on screen, and its name was never on a list", "maxTaps": 2 },
     { "id": "no-signal", "name": "Hand returns over with no signal", "result": "The codes show, and the list catches up when the signal is back", "maxTaps": 4 }
   ]

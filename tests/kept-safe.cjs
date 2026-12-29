@@ -93,6 +93,12 @@ const situations = {
     mustBe("a pop-up at 9 AM", Object.values(sheet.calendar).map(event => event.popUpMinutesBefore), [900]);
     ask(sheet, "save", { person: "Sam", changes: [change("mug", "Sam", { deadlineDate: dateFromToday(20), deadlineIsEstimate: false })] });
     mustBe("moved", days(), [dateFromToday(18)]);
+    const words = () => Object.values(sheet.calendar).map(event => event.title);
+    ask(sheet, "save", { person: "Sam", changes: [change("mug", "Sam", { isPreReturn: true })] });
+    mustBe("a pre-return says there is a choice", words(), ["Return: Blue mug (Amazon), or keep it?"]);
+    mustBe("kept as yes or no", ask(sheet, "list", { person: "Sam" }).returns.map(record => record.isPreReturn), [true]);
+    ask(sheet, "save", { person: "Sam", changes: [change("mug", "Sam", { isPreReturn: false })] });
+    mustBe("decided", words(), ["Return: Blue mug (Amazon)"]);
     ask(sheet, "save", { person: "Sam", changes: [change("mug", "Sam", { ownedBy: "Sam", isSurprise: true })] });
     mustBe("gone", days(), []);
   },

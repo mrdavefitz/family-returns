@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/box-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=32">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=32">
-<link rel="stylesheet" href="styles.css?v=32">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=33">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=33">
+<link rel="stylesheet" href="styles.css?v=33">
 </head>
 <body>
 
@@ -155,6 +155,7 @@
       <p id="deadline-hint"></p>
       <div id="owner-field"><span class="app-label" id="owner-label">Whose return is it?</span>
       <div class="app-choices" id="owner-chips" role="group" aria-labelledby="owner-label"></div></div>
+      <button type="button" class="ui-card setting setting--switch" id="pre-return-toggle" aria-pressed="false"><span><b>Pre-return</b><small id="pre-return-toggle-hint"></small></span><span class="app-switch" aria-hidden="true"></span></button>
       <button type="button" class="ui-card setting setting--switch" id="surprise-toggle" aria-pressed="false"><span><b>Keep it a surprise</b><small id="surprise-toggle-hint"></small></span><span class="app-switch" aria-hidden="true"></span></button>
     </div>
     <div class="stack" data-step="trip">
@@ -195,6 +196,7 @@
   <div class="with-photo"><div><h1 class="app-title" id="detail-item"></h1><p class="lead" id="detail-status"></p><p id="detail-surprise"></p></div><div id="detail-photo"></div></div>
   <div id="detail-box"></div>
   <div id="detail-warning"></div>
+  <div class="decide" id="detail-decide"></div>
   <div id="detail-code"></div>
   <div class="stack" id="detail-actions"></div>
   <dl class="ui-card facts" id="detail-facts"></dl>
@@ -222,6 +224,11 @@
   <div class="page"><h1 class="app-title" id="trip-title"></h1><div class="stack" id="trip-list"></div></div>
 </section>
 
+<section class="sheet" id="pre-returns-sheet" hidden aria-label="Pre-returns">
+  <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button><span class="top-bar__where">Pre-returns</span></div>
+  <div class="page"><h1 class="app-title" id="pre-returns-title"></h1><div class="stack" id="pre-returns-list"></div></div>
+</section>
+
 <section class="sheet" id="surprises-sheet" hidden aria-label="Surprises">
   <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
   <div class="page"><h1 class="app-title">Surprises</h1><p id="surprises-text"></p><div class="stack" id="surprises-list"></div></div>
@@ -243,7 +250,7 @@
 
 <div role="status"><div class="ui-toast toast" id="toast" hidden><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div></div>
 
-<script src="qrcode.js?v=32"></script>
-<script src="app.js?v=32"></script>
+<script src="qrcode.js?v=33"></script>
+<script src="app.js?v=33"></script>
 </body>
 </html>

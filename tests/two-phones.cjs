@@ -450,6 +450,8 @@ const situations = {
     await sam.page.locator("#draft-box-photo img").waitFor();
     await sam.tap("text=Boxed and ready");
     await sam.page.locator("[data-edit-step=box][data-return-id=tripod]").waitFor({ state: "detached" });
+    // The list changes first and the screen goes back after it: a reload in between is cancelled by the browser.
+    await sam.page.locator("#add-sheet").waitFor({ state: "hidden" });
     await sam.page.reload();
     sam.signal.isOn = true;
     await sam.refresh();
@@ -506,6 +508,19 @@ const situations = {
     await phone.page.locator("#place-return .app-row").first().waitFor();
     mustBe("name on this phone", await phone.page.evaluate(() => JSON.parse(localStorage.getItem("family-returns-person-name"))), "Alex");
     mustBe("page errors", phone.pageErrors, []);
+  },
+  async "Made a pre-return while the other phone is at the counter: it isn't handed over"({ sheet, sam, alex }) {
+    await sam.tap("#pile-button .app-button--next");
+    const id = await sam.page.locator("#store-content [data-return]").getAttribute("data-return");
+    sheet.run("saveReturn({ id: '" + id + "', isPreReturn: true }, ['isPreReturn'])");
+    await sam.refresh();
+    await sam.page.locator("text=This is a pre-return now").waitFor();
+    mustBe("no code to scan", await sam.page.locator("#store-content .code-panel, #store-original-button").count(), 0);
+    mustBe("only Next is left", await sam.page.locator("#store-done-button").innerText(), "Next");
+    await sam.tap("#store-done-button");
+    mustBe("not handed over", [sheet.find(id).status, sheet.find(id).isPreReturn], ["toReturn", true]);
+    await alex.refresh();
+    await alex.page.locator("[data-open-pre-returns]").waitFor();
   },
   async "Renaming or moving a return changes its calendar reminder"({ sheet, sam }) {
     await sam.editNotes("mug", "Chipped");

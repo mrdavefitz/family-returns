@@ -30,7 +30,7 @@ p { margin: 0; }
 }
 .title-row .app-button[hidden] { display: none; }
 .stack, .return-columns { display: flex; flex-direction: column; gap: var(--space-16); }
-.stack:empty, #pile-button:empty, #trip-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-photo:empty, #photo-actions:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
+.stack:empty, #pile-button:empty, #trip-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-decide:empty, #detail-photo:empty, #photo-actions:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
 .button-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .below { margin-top: var(--space-8); }
 .lead { font-size: 17px; margin-top: var(--space-8); }
@@ -96,6 +96,9 @@ body:has(#place-return:not([hidden])) .toast { bottom: calc(var(--menu-height) +
 .refund { padding: 0; gap: 0; }
 .refund > .app-row { padding-top: var(--space-16); }
 .refund__do { padding: 0 var(--space-16) var(--space-16); display: grid; }
+/* Two answers of the same weight, side by side. */
+.decide { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-8); }
+.decide .app-button { padding-inline: var(--space-8); }
 .refund--late { background: var(--caution-tint); }
 .refund--missing { background: var(--fault-tint); }
 .refund--late .app-button:not(.app-button--next), .refund--missing .app-button { background: var(--action-soft-on-tint); }
