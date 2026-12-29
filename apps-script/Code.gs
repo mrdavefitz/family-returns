@@ -51,12 +51,12 @@ const RETURN_FIELDS = [
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
   "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId",
-  "returnPageUrl", "newLabelOn"
+  "returnPageUrl", "newLabelOn", "isPreReturn"
 ];
 /** Photos somebody took: of the item, and of the box it goes back in (see saveItemPhoto). The same list is in app.js. */
 const PHOTO_FIELDS = ["itemPhotoFileId", "boxPhotoFileId"];
 /** Fields stored as true/false, numbers, or lists ("a | b | c") rather than plain text. */
-const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise", "isReplacement", "isBoxed"];
+const TRUE_FALSE_FIELDS = ["deadlineIsEstimate", "importedFromGmail", "isSurprise", "isReplacement", "isBoxed", "isPreReturn"];
 const NUMBER_FIELDS = ["createdAt", "updatedAt"];
 const LIST_FIELDS = ["bringItems"];
 const LIST_SEPARATOR = " | ";

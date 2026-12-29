@@ -30,7 +30,7 @@ p { margin: 0; }
 }
 .title-row .app-button[hidden] { display: none; }
 .stack, .return-columns { display: flex; flex-direction: column; gap: var(--space-16); }
-.stack:empty, #pile-button:empty, #trip-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-photo:empty, #photo-actions:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
+.stack:empty, #pile-button:empty, #trip-button:empty, #unfinished-notice:empty, #detail-code:empty, #detail-decide:empty, #detail-photo:empty, #photo-actions:empty, #detail-receipt:empty, #detail-surprise:empty, #detail-box:empty, #detail-warning:empty { display: none; }
 .button-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .below { margin-top: var(--space-8); }
 .lead { font-size: 17px; margin-top: var(--space-8); }
@@ -44,8 +44,6 @@ p { margin: 0; }
 .store-picker button[aria-pressed="true"] small::before { content: "✓ "; }
 /* A fourth choice would sit alone beside an empty gap: the last one alone in its row takes the whole row. */
 @media (min-width: 360px) and (max-width: 471px) { .store-picker button:last-child:nth-child(3n + 1):not(:first-child) { grid-column: 1 / -1; } }
-/* On a narrow phone "Pre-returns" stays on one line, also when it's picked. */
-@media (max-width: 375px) { .store-picker button { padding-inline: var(--space-4); } }
 .store-picker small { display: block; font: 400 14px/1.3 var(--font-sans); }
 
 /* ---- One pile: a row for each box, a tick on the left, the return itself in the middle ---- */
@@ -99,7 +97,7 @@ body:has(#place-return:not([hidden])) .toast { bottom: calc(var(--menu-height) +
 .refund > .app-row { padding-top: var(--space-16); }
 .refund__do { padding: 0 var(--space-16) var(--space-16); display: grid; }
 /* Two answers of the same weight, side by side. */
-.decide { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-8); }
+.decide { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-8); }
 .decide .app-button { padding-inline: var(--space-8); }
 .refund--late { background: var(--caution-tint); }
 .refund--missing { background: var(--fault-tint); }

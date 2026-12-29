@@ -507,6 +507,18 @@ const situations = {
     mustBe("name on this phone", await phone.page.evaluate(() => JSON.parse(localStorage.getItem("family-returns-person-name"))), "Alex");
     mustBe("page errors", phone.pageErrors, []);
   },
+  async "Made a pre-return while the other phone is at the counter: it isn't handed over"({ sheet, sam, alex }) {
+    await sam.tap("#pile-button .app-button--next");
+    const id = await sam.page.locator("#store-content [data-return]").getAttribute("data-return");
+    sheet.run("saveReturn({ id: '" + id + "', isPreReturn: true }, ['isPreReturn'])");
+    await sam.refresh();
+    await sam.page.locator("text=This is a pre-return now").waitFor();
+    mustBe("only Next is left", await sam.page.locator("#store-done-button").innerText(), "Next");
+    await sam.tap("#store-done-button");
+    mustBe("not handed over", [sheet.find(id).status, sheet.find(id).isPreReturn], ["toReturn", true]);
+    await alex.refresh();
+    await alex.page.locator("[data-open-pre-returns]").waitFor();
+  },
   async "Renaming or moving a return changes its calendar reminder"({ sheet, sam }) {
     await sam.editNotes("mug", "Chipped");
     await sam.tap("[data-answer-step=what]");

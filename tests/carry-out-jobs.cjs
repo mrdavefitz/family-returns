@@ -165,6 +165,13 @@ async function checkCounter(app, hasNoCode) {
   if (!fits) throw new Error("the code and its button don't fit on one screen: " + (await app.title()));
 }
 
+const PRE_RETURNS = "[data-open-pre-returns]";
+/** Started by somebody who may still keep them. */
+async function undecided(app, ids) {
+  ids.forEach(id => { app.find(id).isPreReturn = true; });
+  await app.refresh();
+  await app.page.locator(PRE_RETURNS).waitFor();
+}
 /* ---------- The jobs, one function each. Names match the ids in jobs.json. ---------- */
 const carryOut = {
   async "hand-over"(app) {
@@ -375,6 +382,69 @@ const carryOut = {
     await app.tap("text=I'm keeping it");
     await savedStatus(app, "camera", "kept");
   },
+  async "make-pre-return"(app) {
+    await app.tap("[data-open-return=sheets]");
+    await checkScreen(app);
+    await app.tap("[data-action=make-pre-return]");
+    await app.waitFor("saved", () => app.find("sheets").isPreReturn === true);
+    await app.page.locator(PRE_RETURNS).waitFor();
+    if (await app.page.locator("#pile [data-open-return=sheets]").count()) throw new Error("it is still in the pile");
+    if ((await app.page.locator(showCodes).getAttribute("data-show-codes")).split(",").includes("sheets")) throw new Error("its code still comes up at the counter");
+    await checkMainButton(app);
+  },
+  async "add-pre-return"(app) {
+    await app.tap("[data-go-place=add]");
+    await app.tap("text=No code yet, skip");
+    await app.page.fill("#item-name-input", "Blue mug");
+    await app.tap("#store-name-chips >> text=Target");
+    await app.tap("text=Next");
+    await app.tap("#packing-chips >> text=Needs a box");
+    await app.tap("text=Next");
+    await app.tap("#pre-return-toggle");
+    await checkScreen(app);
+    await app.tap("text=Save return");
+    await app.waitFor("saved", () => app.sheet.returns.some(record => record.itemName === "Blue mug" && record.isPreReturn === true));
+    if (await app.page.locator("[data-pick-place='Target store']").count()) throw new Error("it is in a pile");
+    await app.page.locator(PRE_RETURNS).waitFor();
+  },
+  async "decide-return"(app) {
+    await undecided(app, ["sheets", "sealer", "game"]);
+    await app.tap(PRE_RETURNS);
+    await checkScreen(app);
+    if ((await app.page.locator("body").innerText()).includes("Board game")) throw new Error("the surprise is named");
+    await app.tap("[data-decide=return][data-return-id=sheets]");
+    await app.waitFor("saved", () => app.find("sheets").isPreReturn === false && app.find("sheets").status === "toReturn");
+    const taps = app.taps;                                       // from here on it's a look at the result
+    await app.page.locator("text=2 to decide").waitFor();
+    await app.page.goBack();
+    await app.tap('[data-pick-place="UPS Store"]');
+    if (!(await app.page.locator(showCodes).getAttribute("data-show-codes")).split(",").includes("sheets")) throw new Error("its code doesn't come up at the counter");
+    await app.tap("[data-open-trip]");
+    await app.page.locator("text=Pre-returns, not going yet (2)").waitFor();
+    await app.page.goBack();
+    // One that is late or due soon has to be decided before the trip. Both answers are on its first screen.
+    Object.assign(app.find("sealer"), { deadlineDate: dateFromToday(2) });
+    Object.assign(app.find("game"), { deadlineDate: dateFromToday(-3) });
+    await app.refresh();
+    await app.page.locator("[data-open-pre-returns] .app-late").waitFor();
+    await app.tap("[data-open-trip]");
+    await app.page.locator("text=Pre-returns to decide now (2)").waitFor();
+    if ((await app.page.locator("#trip-sheet").innerText()).includes("Board game")) throw new Error("the surprise is named");
+    await checkScreen(app);
+    await app.tap("#trip-list .app-button[data-open-return=sealer]");
+    await checkScreen(app);
+    const lowest = await app.page.locator("#detail-decide button").evaluateAll(buttons => buttons.length === 2 && Math.max(...buttons.map(button => button.getBoundingClientRect().bottom)));
+    if (!lowest || lowest > app.page.viewportSize().height - app.menuHeight) throw new Error("the two answers aren't both in reach");
+    app.taps = taps;
+  },
+  async "decide-keep"(app) {
+    await undecided(app, ["sheets"]);
+    await app.tap(PRE_RETURNS);
+    await app.tap("[data-decide=keep][data-return-id=sheets]");
+    await savedStatus(app, "sheets", "kept");
+    await app.page.locator(PRE_RETURNS).waitFor({ state: "detached" });
+    await app.page.locator('[data-pick-place="UPS Store"][aria-pressed="true"]').waitFor();
+  },
   async "add-return"(app) {
     await app.tap("[data-go-place=add]");
     await checkScreen(app);
@@ -526,20 +596,21 @@ const carryOut = {
 async function checkListSizes(browser, address) {
   let failures = 0;
   for (const screenName of ["phone", "smallPhone", "computer"]) {
-    for (const size of [0, 1, 5, 15, 30]) {
+    for (const [size, preReturns] of [[0, 0], [1, 0], [5, 0], [15, 0], [30, 0], [2, 2], [5, 2], [15, 2], [30, 15]]) {
       const samples = sampleReturns().filter(record => record.status === "toReturn");
-      const returns = Array.from({ length: size }, (_, index) => ({ ...samples[index % samples.length], id: "sample-" + index }));
+      const returns = Array.from({ length: size }, (_, index) => ({ ...samples[index % samples.length], id: "sample-" + index, isPreReturn: index < preReturns }));
       const { app, close } = await openApp(browser, address, screenName, "light", returns);
       let problem = "";
       try {
         await checkScreen(app);
         await checkMainButton(app);
+        if (preReturns) await app.page.locator(PRE_RETURNS).waitFor();
         const rows = await app.page.locator("#pile .pile-row").evaluateAll((all, menuHeight) => all.filter(row => row.getBoundingClientRect().bottom <= window.innerHeight - menuHeight - 72).length, app.menuHeight);
         const wanted = Math.min({ phone: 4, smallPhone: 2, computer: 6 }[screenName], await app.page.locator("#pile .pile-row").count());
         if (rows < wanted) problem = "only " + rows + " returns fit on the first screen";
       } catch (error) { problem = error.message.split("\n")[0]; }
       if (problem) failures += 1;
-      console.log((problem ? "FAIL  " : "pass  ") + screenName + ": first screen with " + size + " returns" + (problem ? ". " + problem : ""));
+      console.log((problem ? "FAIL  " : "pass  ") + screenName + ": first screen with " + size + " returns" + (preReturns ? ", " + preReturns + " of them pre-returns" : "") + (problem ? ". " + problem : ""));
       await close();
     }
   }

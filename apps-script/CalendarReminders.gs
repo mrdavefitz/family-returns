@@ -4,6 +4,7 @@
  *
  *   - A return still to go back, with a deadline, that isn't a surprise, has one all-day reminder two days
  *     before its deadline (or today, if that's already past), titled "Return: <item> (<store>)".
+ *   - A pre-return, not decided yet: the same reminder, and its title ends in ", or keep it?".
  *   - Marked returned, refunded or kept: the reminder is deleted.
  *   - Undone (back to "to return"): the reminder comes back.
  *   - Turned into a surprise: the reminder is deleted, so the other person can't see it on the calendar.
@@ -169,11 +170,11 @@ function findCalendarEvent(calendar, eventId) {
 }
 
 function reminderTitle(record) {
-  return "Return: " + (record.itemName || "an item") + (record.storeName ? " (" + record.storeName + ")" : "");
+  return "Return: " + (record.itemName || "an item") + (record.storeName ? " (" + record.storeName + ")" : "") + (record.isPreReturn ? ", or keep it?" : "");
 }
 
 function reminderDescription(record) {
-  return "Return by " + Utilities.formatDate(dateFromText(record.deadlineDate), Session.getScriptTimeZone(), "EEE MMM d") + ". Open the Returns app for the code: " + APP_ADDRESS;
+  return (record.isPreReturn ? "A pre-return: decide by " : "Return by ") + Utilities.formatDate(dateFromText(record.deadlineDate), Session.getScriptTimeZone(), "EEE MMM d") + ". Open the Returns app for the code: " + APP_ADDRESS;
 }
 
 function dateFromText(dateText) {
