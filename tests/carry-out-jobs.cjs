@@ -597,8 +597,10 @@ async function checkListSizes(browser, address) {
   let failures = 0;
   for (const screenName of ["phone", "smallPhone", "computer"]) {
     for (const [size, preReturns] of [[0, 0], [1, 0], [5, 0], [15, 0], [30, 0], [2, 2], [5, 2], [15, 2], [30, 15]]) {
+      // In a longer list two of the plain ones, so the surprise and the one without a store stay on the first screen's list.
+      const firstPreReturn = size >= 15 ? 10 : 0;
       const samples = sampleReturns().filter(record => record.status === "toReturn");
-      const returns = Array.from({ length: size }, (_, index) => ({ ...samples[index % samples.length], id: "sample-" + index, isPreReturn: index < preReturns }));
+      const returns = Array.from({ length: size }, (_, index) => ({ ...samples[index % samples.length], id: "sample-" + index, isPreReturn: index >= firstPreReturn && index < firstPreReturn + preReturns }));
       const { app, close } = await openApp(browser, address, screenName, "light", returns);
       let problem = "";
       try {
