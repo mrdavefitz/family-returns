@@ -44,6 +44,8 @@ p { margin: 0; }
 .store-picker button[aria-pressed="true"] small::before { content: "✓ "; }
 /* A fourth choice would sit alone beside an empty gap: the last one alone in its row takes the whole row. */
 @media (min-width: 360px) and (max-width: 471px) { .store-picker button:last-child:nth-child(3n + 1):not(:first-child) { grid-column: 1 / -1; } }
+/* On a narrow phone "Pre-returns" stays on one line, also when it's picked. */
+@media (max-width: 375px) { .store-picker button { padding-inline: var(--space-4); } }
 .store-picker small { display: block; font: 400 14px/1.3 var(--font-sans); }
 
 /* ---- One pile: a row for each box, a tick on the left, the return itself in the middle ---- */
@@ -96,6 +98,9 @@ body:has(#place-return:not([hidden])) .toast { bottom: calc(var(--menu-height) +
 .refund { padding: 0; gap: 0; }
 .refund > .app-row { padding-top: var(--space-16); }
 .refund__do { padding: 0 var(--space-16) var(--space-16); display: grid; }
+/* Two answers of the same weight, side by side. */
+.decide { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-8); }
+.decide .app-button { padding-inline: var(--space-8); }
 .refund--late { background: var(--caution-tint); }
 .refund--missing { background: var(--fault-tint); }
 .refund--late .app-button:not(.app-button--next), .refund--missing .app-button { background: var(--action-soft-on-tint); }

@@ -932,6 +932,13 @@ function returnByText(record) {
   if (days === 1) return "Due tomorrow, " + date;
   return "By " + date + ", " + days + " days left";
 }
+/** The same for a pre-return: until that day there is still a choice. */
+function decideByText(record) {
+  const days = daysFromToday(record.deadlineDate);
+  if (days === null) return "No return date set";
+  if (days < 0) return returnByText(record);
+  return "Decide " + (days === 0 ? "today" : days === 1 ? "by tomorrow" : "by " + friendlyDate(record.deadlineDate));
+}
 /** The class that colours the date when it's close or past. */
 function returnByClass(record) { return isLate(record) ? "app-late" : isUrgent(record) ? "app-warn" : ""; }
 /** "Return from Amazon (check the email)" is what the Gmail check writes when the email doesn't name the item. */
@@ -1003,6 +1010,36 @@ const DAYS_WORTH_POINTING_OUT = 14;
 const NO_PLACE = "Drop-off not set";
 
 /* =========================================================================
+   Pre-returns: the return is started and its code is ready, but nobody has decided yet whether it really goes back.
+   They have their own choice after the stores, and stay out of every pile, count and code until somebody decides.
+   ========================================================================= */
+const PRE_RETURNS_PLACE = "?pre-returns";
+function isPreReturn(record) { return Boolean(record.isPreReturn) && record.status === STATUS.toReturn; }
+function preReturns() { return groupReturns(applicationState.returnRecords).toReturn.filter(isPreReturn); }
+function preReturnCardHtml(record) {
+  const id = escapeHtml(record.id);
+  const facts = [placeOfRecord(record), isMoneylessSwap(record) ? "Swap" : formatMoney(record.refundAmount), hasCode(record) || needsPrintedLabel(record) ? "" : "no code yet"].filter(Boolean).join(", ");
+  const button = (answer, label) => '<button type="button" class="app-button" data-decide="' + answer + '" data-return-id="' + id + '"' + aboutItem(label, record) + ">" + label + "</button>";
+  return '<div class="ui-card refund"><button type="button" class="app-row" data-open-return="' + id + '"><span><b>' + escapeHtml(listName(record)) + "</b><small>" + escapeHtml(facts) + '</small><small class="' + returnByClass(record) + '">' + escapeHtml(decideByText(record)) + "</small>" + storeWarningHtml(record) + "</span>" + smallPhotoHtml(record) + "</button>" +
+    '<div class="refund__do decide">' + button("return", "I'm returning it") + button("keep", "I'm keeping it") + "</div></div>";
+}
+function preReturnsHtml(records) {
+  const isShared = knownPeople().length > 1;
+  return "<p>These stay out of the codes at the store until you decide.</p>" + '<div class="people">' + [...withoutDoubles([myName(), ...records.map(ownerOf)]), ""].map(owner => {
+    const theirs = records.filter(record => isSamePerson(ownerOf(record), owner));
+    const heading = !owner ? "No name on it" : isMe(owner) ? "Yours" : owner + "'s";
+    return theirs.length ? '<section class="stack person" aria-label="' + escapeHtml(heading) + '">' + (isShared ? '<h2 class="app-heading">' + escapeHtml(heading) + " (" + theirs.length + ")</h2>" : "") + theirs.map(preReturnCardHtml).join("") + "</section>" : "";
+  }).join("") + "</div>";
+}
+function decide(recordId, answer) {
+  const record = recordById(recordId);
+  if (!record || isAccidentalSecondTap("decide")) return;
+  if (record.status !== STATUS.toReturn) { sayItStays(record); return; }
+  if (answer === "keep") changeAndSay(recordId, { status: STATUS.kept }, "Off the list, you're keeping it", { status: STATUS.toReturn });
+  else changeAndSay(recordId, { isPreReturn: false }, "Going back to " + placeOfRecord(record).replace(NO_PLACE, "the store"), { isPreReturn: true });
+}
+
+/* =========================================================================
    Before you go: everything still to return, at every store, checked for what would go wrong at the counter
    ========================================================================= */
 /** Each return is listed once, under the first of these that fits. The rest is said in its own line. */
@@ -1022,7 +1059,7 @@ function hasCodeSinceDeadline(record) {
 }
 function tripProblemsOf(record) { return TRIP_CHECKS.filter(check => check.isWrong(record)); }
 function tripCheck() {
-  const records = groupReturns(applicationState.returnRecords).toReturn;
+  const records = groupReturns(applicationState.returnRecords).toReturn.filter(record => !isPreReturn(record));
   return { records, toFix: records.filter(record => tripProblemsOf(record).length), ready: records.filter(record => !tripProblemsOf(record).length) };
 }
 function tripRowHtml(record, check, isNextStep) {
@@ -1041,7 +1078,8 @@ function renderTripCheck() {
   const groups = TRIP_CHECKS.map(check => ({ check, inGroup: toFix.filter(record => tripProblemsOf(record)[0] === check) })).filter(({ inGroup }) => inGroup.length);
   setHtml(elementById("trip-list"), groups.map(({ check, inGroup }, index) => '<section class="stack trip-group"><div><h2 class="app-heading">' + check.title + " (" + inGroup.length + ")</h2><p>" + check.hint + '</p></div><div class="ui-card row-list">' +
     inGroup.map((record, place) => tripRowHtml(record, check, !index && !place)).join("") + "</div></section>").join("") +
-    (ready.length ? '<details class="ui-card app-fold"' + (toFix.length ? "" : " open") + "><summary>Ready to go (" + ready.length + ')</summary><div class="row-list">' + ready.map(record => tripRowHtml(record)).join("") + "</div></details>" : ""));
+    (ready.length ? '<details class="ui-card app-fold"' + (toFix.length ? "" : " open") + "><summary>Ready to go (" + ready.length + ')</summary><div class="row-list">' + ready.map(record => tripRowHtml(record)).join("") + "</div></details>" : "") +
+    (preReturns().length ? '<details class="ui-card app-fold"><summary>Pre-returns, not going yet (' + preReturns().length + ')</summary><div class="row-list">' + preReturns().map(record => tripRowHtml(record)).join("") + "</div></details>" : ""));
 }
 function renderTripButton() {
   const { records, toFix } = tripCheck();
@@ -1053,7 +1091,7 @@ function pilesToReturn() {
   // Late first, then by date; this phone's person's own before the other's, so each finds their boxes quickly.
   // The codes at the counter come in this same order.
   const isMine = record => isMe(ownerOf(record));
-  const toReturn = groupReturns(applicationState.returnRecords).toReturn.sort((first, second) =>
+  const toReturn = groupReturns(applicationState.returnRecords).toReturn.filter(record => !isPreReturn(record)).sort((first, second) =>
     (first.deadlineDate || "9999").localeCompare(second.deadlineDate || "9999") || Number(isMine(second)) - Number(isMine(first)));
   const piles = [...new Set(toReturn.map(placeOfRecord))].map(place => ({ place, records: toReturn.filter(record => placeOfRecord(record) === place) }));
   const rank = pile => pile.records.some(storeWarningOf) ? 0 : pile.place === NO_PLACE ? 3 : pile.records.some(record => isUrgent(record) && !isLate(record)) ? 1 : 2;
@@ -1253,11 +1291,15 @@ function renderPile(piles, isLoading) {
   const questions = isLoading ? [] : openQuestions();
   // With nothing to drop off, an unclear email is what comes next.
   const isAsking = questions.length > 0 && (applicationState.selectedPlace === QUESTIONS_PLACE || !piles.length);
-  picker.hidden = !piles.length && !questions.length;
+  const undecided = isLoading ? [] : preReturns();
+  const isDeciding = undecided.length > 0 && !isAsking && (applicationState.selectedPlace === PRE_RETURNS_PLACE || !piles.length);
+  picker.hidden = !piles.length && !questions.length && !undecided.length;
+  const soonToDecide = undecided.filter(record => isUrgent(record) && !isLate(record)).length;
+  const preReturnsTile = undecided.length ? '<button type="button" data-pick-place="' + PRE_RETURNS_PLACE + '" aria-pressed="' + isDeciding + '"><span>Pre-returns<small>' + undecided.length + (soonToDecide ? ", " + soonToDecide + " due soon" : " to decide") + "</small></span></button>" : "";
   const questionsTile = questions.length ? '<button type="button" data-pick-place="' + QUESTIONS_PLACE + '" aria-pressed="' + isAsking + '"><span>Unclear email<small>' + questions.length + " to answer</small></span></button>" : "";
   // With an empty list, adding is the next step and has the big button.
-  elementById("add-button").hidden = !isLoading && !piles.length && !isAsking;
-  if (!piles.length && !isAsking) {
+  elementById("add-button").hidden = !isLoading && !piles.length && !isAsking && !isDeciding;
+  if (!piles.length && !isAsking && !isDeciding) {
     setHtml(picker, "");
     setHtml(elementById("pile-button"), "");
     setHtml(list, isLoading ? loadingCardHtml()
@@ -1265,15 +1307,20 @@ function renderPile(piles, isLoading) {
         '<button type="button" class="app-button app-button--next" data-go-place="add">Add a return</button></div>');
     return;
   }
-  const pile = isAsking ? {} : selectedPile(piles);
+  const pile = isAsking || isDeciding ? {} : selectedPile(piles);
   setHtml(picker, piles.map(({ place, records }) => {
     const late = records.filter(isLate).length;
     const soon = records.filter(record => isUrgent(record) && !isLate(record)).length;
     return '<button type="button" data-pick-place="' + escapeHtml(place) + '" aria-pressed="' + (place === pile.place) + '"><span>' + escapeHtml(place === NO_PLACE ? "No store" : place) + "<small>" + records.length + (records.some(storeWarningOf) ? ", store warning" : soon ? ", " + soon + " due soon" : late ? ", " + late + " late" : " to return") + "</small></span></button>";
-  }).join("") + questionsTile);
+  }).join("") + preReturnsTile + questionsTile);
   if (isAsking) {
     setHtml(elementById("pile-button"), "");
     setHtml(list, questionHtml(questions[0]));
+    return;
+  }
+  if (isDeciding) {
+    setHtml(elementById("pile-button"), "");
+    setHtml(list, preReturnsHtml(undecided));
     return;
   }
 
@@ -1469,6 +1516,7 @@ document.addEventListener("click", event => {
   else if ("newLink" in data) openConnectSheet("renew");
   else if (data.undoReturned) putBackOnList(data.undoReturned);
   else if (data.refundArrived) markRefundArrived(data.refundArrived);
+  else if (data.decide) decide(data.returnId, data.decide);
   else if (data.refundFine) sayRefundIsFine(data.refundFine);
   else if ("keepGoing" in data) resumeDraft(newestUnfinishedDraft());
   else if ("throwAway" in data) { takeUnfinishedDraft(newestUnfinishedDraft()); showToast("Thrown away"); }
@@ -1985,6 +2033,7 @@ function renderAnswers() {
     ["Packing", packingGroupOf(draft).title, "packing"],
     ...(draft.status === STATUS.toReturn && needsBox(draft) ? [["Box", draft.isBoxed && draft.boxPhotoFileId ? boxText(draft).replace("Boxed", "Boxed, with a photo") : boxText(draft), "box"]] : []),
     ["Return by", draft.deadlineDate ? friendlyDate(draft.deadlineDate) + (draft.deadlineIsEstimate ? " (a guess)" : "") : "Not filled in", "when"],
+    ...(draft.status === STATUS.toReturn ? [["Going back", draft.isPreReturn ? "Not decided, it's a pre-return" : "Yes", "when"]] : []),
     ...(draft.status === STATUS.returned || draft.status === STATUS.refunded ? [["Handed over", draft.returnedOn ? friendlyDate(draft.returnedOn) : "Not filled in", "handed"]] : []),
     ...(draft.status === STATUS.refunded ? [[draft.isReplacement ? "Swapped" : "Refund arrived", draft.refundedOn ? friendlyDate(draft.refundedOn) : "Not filled in", "handed"]] : []),
     ["Whose", [draft.ownedBy ? (isMe(draft.ownedBy) ? "Yours" : draft.ownedBy + "'s") : "Not filled in", isDraftSurprise(draft) ? "a surprise" : ""].filter(Boolean).join(", "), "when"],
@@ -2041,6 +2090,10 @@ function renderDraftChips() {
   const people = knownPeople();
   elementById("owner-field").hidden = people.length < 2;
   setHtml(elementById("owner-chips"), chipRowHtml(people.map(name => ({ label: isMe(name) ? "Mine" : name + "'s", value: name })), people.filter(name => isSamePerson(name, draft.ownedBy)), "owner"));
+  const preReturnButton = elementById("pre-return-toggle");
+  preReturnButton.hidden = draft.status !== STATUS.toReturn;
+  preReturnButton.setAttribute("aria-pressed", String(Boolean(draft.isPreReturn)));
+  elementById("pre-return-toggle-hint").textContent = draft.isPreReturn ? "It stays out of the codes at the store until you decide." : "Might keep it? Get it ready now and decide later.";
   // Only your own return can be a surprise: hiding someone else's return would hide it from them.
   const canBeSurprise = isMe(draft.ownedBy);
   const surpriseButton = elementById("surprise-toggle");
@@ -2093,6 +2146,10 @@ elementById("add-form").addEventListener("click", event => {
   if (sameChip) sameChip.focus({ preventScroll: true });
   if (group === "store" && value === "__other") elementById("store-name-other-input").focus();
   if (group === "place" && value === "__other") elementById("drop-off-other-input").focus();
+});
+elementById("pre-return-toggle").addEventListener("click", () => {
+  applicationState.draft.isPreReturn = !applicationState.draft.isPreReturn;
+  renderDraftChips();
 });
 elementById("surprise-toggle").addEventListener("click", () => {
   const draft = applicationState.draft;
@@ -2347,7 +2404,7 @@ const RETURN_FIELDS = [
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
-  "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId", "newLabelOn"
+  "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId", "newLabelOn", "isPreReturn"
 ];
 /** Only what was changed on this phone, so an edit never undoes what the other person did to the same return. */
 function changesInDraft(draft) {
@@ -2430,7 +2487,7 @@ function renderDetail() {
   elementById("detail-item").textContent = fullName(record);
   const statusLine = elementById("detail-status");
   statusLine.className = "lead " + (isToReturn ? returnByClass(record) : isRefundLate(record) ? "app-warn" : "");
-  if (isToReturn) statusLine.textContent = returnByText(record) + (record.deadlineIsEstimate ? " (a guess)" : "");
+  if (isToReturn) statusLine.textContent = (isPreReturn(record) ? "Pre-return. " + decideByText(record) : returnByText(record)) + (record.deadlineIsEstimate ? " (a guess)" : "");
   else if (record.status === STATUS.returned) statusLine.textContent = (record.returnedOn ? returnedText(record) + (record.returnedBy ? ", by " : "") : record.returnedBy ? "Handed over by " : returnedText(record)) + displayPerson(record.returnedBy).replace(/^You$/, "you") + (record.returnedOn || !record.returnedBy ? "" : ", no date filled in") + ". " + (storeWarningOf(record) ? "" : isMoneylessSwap(record) ? "It's a swap, so no money comes back." : isRefundLate(record) ? "The refund is late, check the card." : "Waiting for the refund.");
   else if (record.status === STATUS.refunded) statusLine.textContent = (record.isReplacement ? "Swapped" : "Refunded") + (record.refundedOn ? " " + friendlyDate(record.refundedOn) : "");
   else statusLine.textContent = "You kept it";
@@ -2456,7 +2513,12 @@ function renderDetail() {
   setHtml(elementById("detail-warning"), warning ? '<div class="app-notice app-notice--fault"><p>' + escapeHtml(warning) + "</p>" + (isDisputed ? '<span class="button-row">' +
     (hasReceipt ? button("show-receipt", "Show the receipt photo", true) : button("add-receipt", "Add a receipt photo", true)) + button("reopen", "Put back on the list") + "</span>" : isToReturn ? button("already-handed-over", "I already handed it over") : "") + "</div>" : "");
   if (isToReturn) {
-    if (picture) {
+    if (isPreReturn(record)) {
+      // Nothing goes back before somebody decides, so that is the next step. The code is ready above it.
+      actions.push(button("return-it", "I'm returning it", true), button("keep", "I'm keeping it"));
+      if (!picture && !needsPrintedLabel(record)) actions.push(button("add-code", "Add the code"));
+      if (picture && hasOriginal && isPictureRedrawn(record)) actions.push(button("toggle-original", showsOriginal ? "Show the sharp code" : "Code won't scan? Show the picture"));
+    } else if (picture) {
       actions.push(button("mark-returned", "Mark as returned", true));
       if (hasOriginal && isPictureRedrawn(record)) actions.push(button("toggle-original", showsOriginal ? "Show the sharp code" : "Code won't scan? Show the picture"));
     } else if (needsPrintedLabel(record)) {
@@ -2465,13 +2527,14 @@ function renderDetail() {
       actions.push(button("add-code", "Add the code", true), button("go-without-code", "Go without a code"), button("mark-returned", "Mark as returned"));
     }
     // Past its date: most likely it went back without being marked, or it's staying.
-    if (isLate(record)) actions.push(button("keep", "I'm keeping it"));
+    if (isLate(record) && !isPreReturn(record)) actions.push(button("keep", "I'm keeping it"));
     if (!packingGroupOf(record).value) actions.push('<button type="button" class="app-button" data-edit-step="packing" data-return-id="' + escapeHtml(record.id) + '">Say how to pack it</button>');
     if (needsBox(record)) actions.push('<button type="button" class="app-button" data-edit-step="box" data-return-id="' + escapeHtml(record.id) + '">' + (record.isBoxed ? "Change the box" : "Box up") + "</button>");
+    if (!isPreReturn(record)) actions.push(button("make-pre-return", "Make it a pre-return"));
     if (!record.itemPhotoFileId) actions.push(button("add-photo", "Add a photo of the item"));
     actions.push(button("edit", "Edit"));
     if (record.deadlineDate && !record.calendarEventId && !record.isSurprise) moreActions.push(link(googleCalendarLink(record), "Add a reminder to Google Calendar"));
-    if (!isLate(record)) moreActions.push(button("keep", "I'm keeping it"));
+    if (!isLate(record) && !isPreReturn(record)) moreActions.push(button("keep", "I'm keeping it"));
   } else if (record.status === STATUS.returned) {
     actions.push(button("mark-refunded", finishedLabel(record), !isDisputed));
     if (hasReceipt || !isDisputed) actions.push(button("add-receipt", hasReceipt ? "Replace the receipt photo" : "Add a receipt photo"));
@@ -2641,6 +2704,8 @@ elementById("detail-sheet").addEventListener("click", async event => {
   else if (action === "reopen") await changeAndGoBack({ status: STATUS.toReturn, returnedOn: "", returnedBy: "", refundedOn: "" }, "Back on the list");
   else if (action === "not-refunded") await changeAndGoBack({ status: STATUS.returned, refundedOn: "" }, "Back under Refunds");
   else if (action === "show-receipt") elementById("detail-receipt").scrollIntoView({ block: "start" });
+  else if (action === "return-it") changeAndSay(recordId, { isPreReturn: false }, "It's going back", { isPreReturn: true });
+  else if (action === "make-pre-return") await changeAndGoBack({ isPreReturn: true }, "Now a pre-return, to decide by " + (record.deadlineDate ? friendlyDate(record.deadlineDate) : "a date you set"), { isPreReturn: false });
   else if (action === "keep") await changeAndGoBack({ status: STATUS.kept }, "Off the list", { status: STATUS.toReturn });
   else if (action === "toggle-original") { applicationState.detailShowsOriginal = !applicationState.detailShowsOriginal; renderDetail(); }
   else if (action === "add-code") openAddSheet(record, "picture");
@@ -2694,7 +2759,7 @@ function openStoreMode() {
   keepScreenOn();
 }
 function renderStorePlacePicker() {
-  const toReturn = groupReturns(applicationState.returnRecords).toReturn;
+  const toReturn = groupReturns(applicationState.returnRecords).toReturn.filter(record => !isPreReturn(record));
   const content = elementById("store-content");
   const places = [...new Set(toReturn.map(placeOfRecord))].map(place => [place, toReturn.filter(record => placeOfRecord(record) === place)]).sort((first, second) => second[1].length - first[1].length);
   const html = topBarHtml("", "store-close-button") + '<div class="page"><h1 class="app-title">' + (toReturn.length ? "Where are you?" : "Nothing to return") + "</h1>" +
