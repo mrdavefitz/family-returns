@@ -48,7 +48,7 @@ function dateFromToday(days) {
   return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
 }
 /** Any picture will do: the app shows it as it is when it can't read a code in it. */
-function samplePicture() { return { name: "code.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(appFolder, "icons", "icon-192.png")) }; }
+function samplePicture() { return { name: "code.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(appFolder, "icons", "box-192.png")) }; }
 /** Sample returns for a made-up household. */
 function sampleReturns() {
   const base = { status: "toReturn", bringItems: ["The item"], storeName: "Amazon", dropOffPlace: "UPS Store", createdAt: 1, codeFormat: "qr_code" };
@@ -890,7 +890,7 @@ const situations = {
     await sam.tap("text=No code yet, skip");
     await sam.page.fill("#item-name-input", "Red scarf");
     await sam.page.evaluate(async () => {
-      const picture = await (await fetch("icons/icon-192.png")).blob();
+      const picture = await (await fetch("icons/box-192.png")).blob();
       await (await caches.open("family-returns-shared")).put("shared-image", new Response(picture));
       location.hash = "#add-shared";
     });

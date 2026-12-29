@@ -140,7 +140,7 @@ async function checkScreen(app) {
 const codeIsShowing = app => app.page.locator(".code-panel svg, .code-panel img").locator("visible=true").first().waitFor();
 
 /** A picture to pick from the phone's gallery. Any picture will do: the app shows it as it is when it can't read a code. */
-const samplePicture = () => ({ name: "code.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(appFolder, "icons", "icon-192.png")) });
+const samplePicture = () => ({ name: "code.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(appFolder, "icons", "box-192.png")) });
 
 const showCodes = "#pile-button .app-button--next";
 const savedStatus = (app, id, status) => app.waitFor(id + " saved as " + status, () => app.find(id).status === status);

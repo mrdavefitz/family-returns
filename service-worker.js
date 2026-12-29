@@ -8,7 +8,7 @@ const APP_VERSION = "32";   // the same number as ?v= in index.html
 const APP_CACHE_NAME = "family-returns-app-v" + APP_VERSION;
 const SHARED_PICTURE_CACHE_NAME = "family-returns-shared";
 const VERSIONED_FILES = ["ui-spec/dist/standard.css", "ui-spec/dist/apps.css", "styles.css", "qrcode.js", "app.js"].map(file => file + "?v=" + APP_VERSION);
-const APP_FILES = ["./", ...VERSIONED_FILES, "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png"];
+const APP_FILES = ["./", ...VERSIONED_FILES, "manifest.webmanifest", "icons/box-192.png", "icons/box-512.png", "icons/box-badge-96.png"];
 /** Weak signal can hang for a minute. After this long the copy on the phone opens. */
 const WAIT_FOR_PAGE_MILLISECONDS = 3000;
 const WAIT_FOR_FONTS_MILLISECONDS = 1500;
@@ -107,8 +107,8 @@ async function receiveSharedPicture(request) {
    ------------------------------------------------------------------------- */
 const ALERT_SETTINGS_ADDRESS = "alert-settings";
 const SHOWN_ALERTS_ADDRESS = "shown-alerts";
-const ALERT_ICON = "icons/icon-192.png";
-const ALERT_BADGE = "icons/badge-96.png";
+const ALERT_ICON = "icons/box-192.png";
+const ALERT_BADGE = "icons/box-badge-96.png";
 
 self.addEventListener("push", event => {
   event.waitUntil(showNewAlerts());
