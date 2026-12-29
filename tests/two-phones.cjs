@@ -515,6 +515,7 @@ const situations = {
     sheet.run("saveReturn({ id: '" + id + "', isPreReturn: true }, ['isPreReturn'])");
     await sam.refresh();
     await sam.page.locator("text=This is a pre-return now").waitFor();
+    mustBe("no code to scan", await sam.page.locator("#store-content .code-panel, #store-original-button").count(), 0);
     mustBe("only Next is left", await sam.page.locator("#store-done-button").innerText(), "Next");
     await sam.tap("#store-done-button");
     mustBe("not handed over", [sheet.find(id).status, sheet.find(id).isPreReturn], ["toReturn", true]);

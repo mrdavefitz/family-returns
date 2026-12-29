@@ -2814,6 +2814,8 @@ function renderStoreCard() {
   let codeHtml = storeSession.showOriginal && hasOriginal ? originalScreenshotHtml(record) : picture;
   if (!codeHtml && needsPrintedLabel(record)) codeHtml = '<p class="big-text words">Hand over the packed box with its label on.</p>';
   else if (!codeHtml) codeHtml = '<p class="big-text words">No code saved. Give the cashier ' + escapeHtml(bring || "the item and receipt") + ".</p>" + (record.orderNumber ? "<p>Order number</p><p class=\"big-text\">" + escapeHtml(record.orderNumber) + "</p>" : "");
+  // Not decided any more: no code to scan, and nothing to hand over with it.
+  const isUndecided = isPreReturn(record);
   const total = storeSession.queueIds.length;
   const position = storeSession.position;
   // The words on the button must fit what comes: nothing more to show when the other phone handed over the rest.
@@ -2826,12 +2828,12 @@ function renderStoreCard() {
       storeSession.returnedIds.length ? '<button type="button" class="app-button" id="store-undo-button">Undo last</button>' : "") +
     '<div class="page store-page" data-return="' + escapeHtml(record.id) + '"><div><h1 class="app-title">' + escapeHtml(isNameHidden ? "A surprise" : fullName(record)) + "</h1>" + (facts ? "<p>" + escapeHtml(facts) + "</p>" : "") +
     (isDoneElsewhere ? '<p class="lead">' + escapeHtml(isPreReturn(record) ? "This is a pre-return now, so don't hand it over yet." : "This " + STATUS_WORDS[record.status] + ".") + "</p>" : "") + "</div>" +
-    boxLineHtml(record, isNameHidden) +
+    (isUndecided ? "" : boxLineHtml(record, isNameHidden)) +
     (record.notes ? "<p><b>Note:</b> " + escapeHtml(record.notes) + "</p>" : "") +
-    '<div class="ui-card code-panel">' + codeHtml + "</div>" +
-    (alsoBring ? "<p>Also hand over " + escapeHtml(alsoBring) + ".</p>" : "") +
+    (isUndecided ? "" : '<div class="ui-card code-panel">' + codeHtml + "</div>") +
+    (alsoBring && !isUndecided ? "<p>Also hand over " + escapeHtml(alsoBring) + ".</p>" : "") +
     (isNameHidden ? '<button type="button" class="app-button" id="store-name-button">Show what it is</button>' : "") +
-    (hasOriginal && isPictureRedrawn(record) ? '<button type="button" class="app-button" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Won't scan? Show the picture") + "</button>" : "") +
+    (!isUndecided && hasOriginal && isPictureRedrawn(record) ? '<button type="button" class="app-button" id="store-original-button">' + (storeSession.showOriginal ? "Show the sharp code" : "Won't scan? Show the picture") + "</button>" : "") +
     '<div class="store-buttons' + (isDoneElsewhere ? " single" : "") + '">' + (isDoneElsewhere ? "" : '<button type="button" class="app-button" id="store-skip-button">Skip</button>') +
     '<button type="button" class="app-button app-button--next" id="store-done-button">' + (isDoneElsewhere ? "Next" : isLast ? "Returned" : "Returned, show next") + "</button></div></div>";
   // The same card again, after the 30-second refresh: leave it alone, so nothing moves under the scanner.
