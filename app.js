@@ -1938,7 +1938,10 @@ function renderGetCode(screen, draft) {
   if (isLabel || (isLinked && isLate(draft))) texts.push("This was due " + friendlyDate(draft.deadlineDate) + ", so the old " + (isLabel ? "label" : "code") + " may not work.");
   if (isLinked) texts.push(owner && !isMe(owner) ? "It's in " + owner + "'s Amazon account, so open it on " + owner + "'s phone." : "It opens in your Amazon account.");
   if (isLabel) texts.push((isLinked ? "Print" : "Get a new one from the store's app or email. Print") + " the new label and stick it " + (draft.isBoxed ? "over the old one." : "on the packed box."));
-  setHtml(elementById("get-code"), (texts.length ? "<p>" + escapeHtml(texts.join(" ")) + "</p>" : "") +
+  // Which one it is, so a new label or code never goes with the wrong box.
+  const isNamed = isLabel || (screen.kind === "only" && screen.step === "picture" && isLate(draft));
+  setHtml(elementById("get-code"), (isNamed ? '<p class="lead">' + escapeHtml(fullName(draft)) + "</p>" : "") +
+    (isLabel && draft.isBoxed && draft.boxDetails ? '<p class="box-line"><b>Box:</b> ' + escapeHtml(draft.boxDetails) + "</p>" : "") + (texts.length ? "<p>" + escapeHtml(texts.join(" ")) + "</p>" : "") +
     (isLinked ? '<a class="app-button' + (isStorePageNext(screen, draft) ? " app-button--next" : "") + '" id="store-page-link" target="_blank" rel="noopener" href="' + escapeHtml(draft.returnPageUrl) + '">Open this return on Amazon</a>' : ""));
 }
 elementById("get-code").addEventListener("click", event => {

@@ -142,6 +142,22 @@ const situations = {
     mustBe("one return", sheet.all().map(record => [codeOf(sheet, record), record.deadlineDate, record.storeReturnNumber]), [["NUM2", dateText(10), "NUM2"]]);
     mustBe("files kept", Object.keys(sheet.files).length, 2);
   },
+  "The return's own page at Amazon is kept, and a new try brings its own"() {
+    const page = (number, order = "111-0000001-0000001") => "https://www.amazon.com/spr/returns/prep?rmaId=" + number + "&orderId=" + order;
+    mustBe("from the email", listAfter([started()]).all()[0].returnPageUrl, page("NUM1"));
+    mustBe("a new try", listAfter([started({ ago: 30, due: -5 }), started({ number: "NUM2", due: 10 })]).all().map(record => record.returnPageUrl), [page("NUM2")]);
+    const sheet = listAfter([started()]);
+    const link = (number, rest) => '<a href="https://www.amazon.com/gp/r.html?U=' + encodeURIComponent("https://www.amazon.com/spr/returns/prep?contractId=ab-12&rmaId=" + number + rest) + '&amp;H=X">';
+    const read = (html, number) => sheet.run("returnPageFrom(" + JSON.stringify(html) + ", " + JSON.stringify(number) + ")");
+    mustBe("only what is needed of the link", read(link("NUM1", "&orderId=1-2&ref_=x&U=https://bad.example"), "NUM1"), "https://www.amazon.com/spr/returns/prep?contractId=ab-12&rmaId=NUM1&orderId=1-2");
+    mustBe("of this return, not the first in the email", read(link("NUM9", "&orderId=1-9") + link("NUM1", "&orderId=1-2"), "NUM1"), "https://www.amazon.com/spr/returns/prep?contractId=ab-12&rmaId=NUM1&orderId=1-2");
+    mustBe("another return, another store, no number", [read(link("NUM9", ""), "NUM1"), read('<a href="https://shop.example/spr/returns/prep?rmaId=NUM1">', "NUM1"), read(link("NUM1", ""), "")], ["", "", ""]);
+    // Already on the list, from before pages were kept.
+    sheet.run('saveReturn({ id: "' + sheet.all()[0].id + '", returnPageUrl: "" }, ["returnPageUrl"])');
+    mustBe("not there", sheet.all()[0].returnPageUrl, "");
+    sheet.run("catchUpFromSavedEmails()");
+    mustBe("caught up", sheet.all()[0].returnPageUrl, page("NUM1"));
+  },
   "Changing how it goes back replaces the old code"() {
     const later = started({ due: 15, box: false, ago: 0 });
     later.html = later.html.replace("example/NUM1", "example/NEWCODE");

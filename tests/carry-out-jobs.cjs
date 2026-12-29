@@ -440,7 +440,17 @@ const carryOut = {
     const solid = () => app.page.locator(".app-button--next").locator("visible=true").innerText();
     const isSolid = async words => { if ((await solid()) !== words) throw new Error("the solid button is " + (await solid()) + ", not " + words); };
     const group = title => app.page.locator("#trip-list .trip-group").filter({ has: app.page.locator("h2", { hasText: title }) });
+    // Which return it is, and every button in reach without a scroll.
+    const saysWhich = async words => {
+      const text = await app.page.locator("#get-code").innerText();
+      if (words.some(word => !text.includes(word))) throw new Error("it doesn't say which return this is");
+      const lowest = await app.page.locator("#store-page-link, #pick-image-button, #save-return-button").locator("visible=true").evaluateAll(buttons => Math.max(...buttons.map(button => button.getBoundingClientRect().bottom)));
+      if (lowest > app.page.viewportSize().height) throw new Error("a button is below the screen");
+    };
     const openStorePage = async () => { const [store] = await Promise.all([app.page.waitForEvent("popup"), app.tap("#store-page-link")]); await store.close(); };
+    Object.assign(app.find("camera"), { isBoxed: true, boxDetails: "White box, marked C" });
+    await app.refresh();
+    await app.page.locator("text=Boxed. White box, marked C").first().waitFor({ state: "attached" });
     await app.tap("[data-open-trip]");
     await app.waitForTitle("9 to sort out");
     const taps = app.taps;
@@ -454,6 +464,7 @@ const carryOut = {
     // A new label, on a box that was packed before the last day too.
     await app.tap("[data-edit-step=label][data-return-id=camera]");
     await app.waitForTitle("Get a new label");
+    await saysWhich(["Instant camera film, twin pack", "White box, marked C"]);
     await checkAll();
     await isSolid("Open this return on Amazon");
     await openStorePage();
@@ -466,6 +477,7 @@ const carryOut = {
     // A new code. Until there is one, nothing can be saved.
     await app.tap("[data-edit-step=picture][data-return-id=comforter]");
     await app.waitForTitle("Get a new code");
+    await saysWhich(["Fleece comforter"]);
     await checkAll();
     await isSolid("Open this return on Amazon");
     if (await app.page.locator("#save-return-button").isEnabled()) throw new Error("the old code can be saved again");
