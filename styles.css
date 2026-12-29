@@ -183,6 +183,11 @@ textarea.app-input { min-height: 96px; resize: vertical; }
 /* On a short phone everything around the code moves closer, so the whole code, at its full size, stays above the button with the photo of the box
    there too. The code brings its own white edge, so its card needs none above and below. */
 @media (max-height: 700px) and (max-width: 899px) {
+  /* Room for two returns above the button, even when a wide font wraps a store's name. */
+  .store-picker button { padding-block: var(--space-4); }
+  .person { gap: var(--space-4); }
+  #pile .ui-group__head { min-height: 48px; }
+  #pile .ui-group__head:has(.packing-hint + .packing-hint) { padding-block: var(--space-4); }
   .store-page { gap: var(--space-8); }
   .store-page .code-panel { padding-block: 0; }
   .store-page .box-row .app-button { padding-block: 0; padding-left: 0; overflow: hidden; }
