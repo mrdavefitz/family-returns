@@ -450,6 +450,8 @@ const situations = {
     await sam.page.locator("#draft-box-photo img").waitFor();
     await sam.tap("text=Boxed and ready");
     await sam.page.locator("[data-edit-step=box][data-return-id=tripod]").waitFor({ state: "detached" });
+    // The list changes first and the screen goes back after it: a reload in between is cancelled by the browser.
+    await sam.page.locator("#add-sheet").waitFor({ state: "hidden" });
     await sam.page.reload();
     sam.signal.isOn = true;
     await sam.refresh();
