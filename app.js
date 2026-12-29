@@ -1002,6 +1002,52 @@ function loadingCardHtml() {
 const DAYS_WORTH_POINTING_OUT = 14;
 const NO_PLACE = "Drop-off not set";
 
+/* =========================================================================
+   Before you go: everything still to return, at every store, checked for what would go wrong at the counter
+   ========================================================================= */
+/** Each return is listed once, under the first of these that fits. The rest is said in its own line. */
+const TRIP_CHECKS = [
+  { title: "Past the drop-off date", hint: "The old code or label may not work any more.", isWrong: record => isLate(record) && !hasCodeSinceDeadline(record), short: "past its date", step: record => needsPrintedLabel(record) ? "label" : "picture", button: record => needsPrintedLabel(record) ? "New label" : "New code" },
+  { title: "No code yet", hint: "Get it from the store's app or email.", isWrong: record => !hasCode(record) && !needsPrintedLabel(record), short: "no code", step: "picture", button: () => "Add code" },
+  { title: "No store set", hint: "Say where it goes back.", isWrong: record => !record.dropOffPlace, short: "no store set", step: "where", button: () => "Pick store" },
+  { title: "Needs a box and a label", hint: "Print the label and stick it on the box.", isWrong: record => needsPrintedLabel(record) && !record.isBoxed, short: "needs a box and a label", step: "box", button: () => "Box up" },
+  { title: "Needs a box", hint: "The store prints the label.", isWrong: record => record.packingNeeded === "box" && !record.isBoxed, short: "needs a box", step: "box", button: () => "Box up" },
+  { title: "Packing not known", hint: "Say if it needs a box.", isWrong: record => !packingGroupOf(record).value, short: "packing not known", step: "packing", button: () => "Say how" }
+];
+/** A code that was added after the last day is a new one. Of a label somebody has to say so: a box can be packed or described again with the old label on. */
+function hasCodeSinceDeadline(record) {
+  const addedAt = !needsPrintedLabel(record) && hasCode(record) && (changeTimesOf(record).codeImageFileId || {}).at;
+  const newSince = needsPrintedLabel(record) ? record.newLabelOn || "" : addedAt ? dateToDateString(new Date(addedAt)) : "";
+  return newSince > record.deadlineDate;
+}
+function tripProblemsOf(record) { return TRIP_CHECKS.filter(check => check.isWrong(record)); }
+function tripCheck() {
+  const records = groupReturns(applicationState.returnRecords).toReturn;
+  return { records, toFix: records.filter(record => tripProblemsOf(record).length), ready: records.filter(record => !tripProblemsOf(record).length) };
+}
+function tripRowHtml(record, check, isNextStep) {
+  const id = escapeHtml(record.id);
+  const also = tripProblemsOf(record).slice(1).map(other => other.short).filter(words => words !== "no code");
+  const facts = [record.dropOffPlace ? placeOfRecord(record) : "", whoseText(record)].filter(Boolean).map(escapeHtml);
+  if (isUrgent(record)) facts.push('<span class="' + returnByClass(record) + '">' + escapeHtml(dueSoonText(record)) + "</span>");
+  const label = check && check.button(record);
+  return '<div class="pile-row"><button type="button" class="app-row" data-open-return="' + id + '"><span><b>' + escapeHtml(listName(record)) + "</b><small>" + facts.join(", ") + "</small>" +
+    (also.length ? "<small>" + escapeHtml("Also " + also.join(", ")) + "</small>" : "") + "</span></button>" +
+    (label ? '<button type="button" class="app-button' + (isNextStep ? " app-button--next" : "") + '" data-edit-step="' + (typeof check.step === "function" ? check.step(record) : check.step) + '" data-return-id="' + id + '"' + aboutItem(label, record) + ">" + label + "</button>" : "") + "</div>";
+}
+function renderTripCheck() {
+  const { records, toFix, ready } = tripCheck();
+  elementById("trip-title").textContent = toFix.length ? toFix.length + " to sort out" : records.length ? "All ready to go" : "Nothing to return";
+  const groups = TRIP_CHECKS.map(check => ({ check, inGroup: toFix.filter(record => tripProblemsOf(record)[0] === check) })).filter(({ inGroup }) => inGroup.length);
+  setHtml(elementById("trip-list"), groups.map(({ check, inGroup }, index) => '<section class="stack trip-group"><div><h2 class="app-heading">' + check.title + " (" + inGroup.length + ")</h2><p>" + check.hint + '</p></div><div class="ui-card row-list">' +
+    inGroup.map((record, place) => tripRowHtml(record, check, !index && !place)).join("") + "</div></section>").join("") +
+    (ready.length ? '<details class="ui-card app-fold"' + (toFix.length ? "" : " open") + "><summary>Ready to go (" + ready.length + ')</summary><div class="row-list">' + ready.map(record => tripRowHtml(record)).join("") + "</div></details>" : ""));
+}
+function renderTripButton() {
+  const { records, toFix } = tripCheck();
+  setHtml(elementById("trip-button"), records.length ? '<button type="button" class="app-button" data-open-trip>' + (toFix.length ? "Before you go: " + toFix.length + " to sort out" : "Before you go: all ready") + "</button>" : "");
+}
+
 /** Every store with something to return: a warning from the store first, then anything due in the next few days, then the biggest pile. No store yet comes last. */
 function pilesToReturn() {
   // Late first, then by date; this phone's person's own before the other's, so each finds their boxes quickly.
@@ -1256,6 +1302,8 @@ function renderReturnPlace() {
   const isExamples = applicationState.isShowingExamples;
   const isLoading = isListLoading();
   renderPile(pilesToReturn(), isLoading);
+  renderTripButton();
+  if (openSheetId() === "trip-sheet") renderTripCheck();
 
   // Handed over today: still here until tomorrow, so a wrong scan can be put right before leaving the counter.
   const { toReturn, waitingForRefund } = groupReturns(applicationState.returnRecords);
@@ -1412,6 +1460,7 @@ document.addEventListener("click", event => {
   else if (data.openPhoto) openPhoto(data.openPhoto, data.photoField);
   else if (data.showCodes) openStoreQueue(data.showCodes.split(","), data.placeLabel);
   else if ("openSurprises" in data) openScreen("surprises-sheet");
+  else if ("openTrip" in data) { renderTripCheck(); openScreen("trip-sheet"); }
   else if (data.pickPlace) pickPlace(data.pickPlace);
   else if (data.answer) answerQuestion(data.question, data.answer);
   else if (data.questionEmail) openEmailCopy(applicationState.questions.find(question => question.id === data.questionEmail));
@@ -1524,6 +1573,7 @@ function goBackSteps(count, afterwards) {
 /** Back on a return or its code: what was changed meanwhile, here or on the other phone, shows there too. */
 function renderReturnUnderneath() {
   if (openSheetId() === "detail-sheet") renderDetail();
+  if (openSheetId() === "trip-sheet") renderTripCheck();
   if (openSheetId() === "store-sheet" && storeSession.placeName) renderStoreCard();
 }
 function goBack() { goBackSteps(1); }
@@ -1731,7 +1781,7 @@ function useName(name) {
    "add" (one of the four), "all" (every answer), "one" (a single answer, back to all), "only" (a single answer, then save).
    ========================================================================= */
 const ADD_STEPS = ["picture", "what", "where", "when"];
-const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", packing: "Does it need a box?", box: "Box it up", when: "Return it by when?", trip: "Taking it back", back: "What do you get back?", handed: "When was it handed over?", order: "Order number and notes" };
+const STEP_TITLES = { picture: "Do you have the return code?", what: "What is it?", where: "Where does it go back?", packing: "Does it need a box?", box: "Box it up", label: "Get a new label", when: "Return it by when?", trip: "Taking it back", back: "What do you get back?", handed: "When was it handed over?", order: "Order number and notes" };
 
 function chipRowHtml(choices, selectedValues, groupName) {
   return choices.map(choice => '<button type="button" data-chip-group="' + groupName + '" data-value="' + escapeHtml(choice.value) + '" aria-pressed="' + (selectedValues.includes(choice.value) ? "true" : "false") + '">' + escapeHtml(choice.label) + "</button>").join("");
@@ -1856,7 +1906,7 @@ function renderAddStep() {
   document.querySelectorAll("#add-form [data-step]").forEach(block => { block.hidden = !block.dataset.step.split(" ").includes(screen.step); });
   const stepNumber = ADD_STEPS.indexOf(screen.step);
   const isLastStep = stepNumber === ADD_STEPS.length - 1;
-  elementById("add-sheet-title").textContent = screen.step === "all" ? (draft.isEditing ? "Edit return" : "Check and save") : screen.kind === "only" && screen.step === "picture" ? "Add the code" : screen.step === "box" && draft.isBoxed ? "Change the box" : STEP_TITLES[screen.step];
+  elementById("add-sheet-title").textContent = screen.step === "all" ? (draft.isEditing ? "Edit return" : "Check and save") : screen.kind === "only" && screen.step === "picture" ? (isLate(draft) ? "Get a new code" : "Add the code") : screen.step === "box" && draft.isBoxed ? "Change the box" : STEP_TITLES[screen.step];
   elementById("add-step-count").textContent = screen.kind === "add" ? "Step " + (stepNumber + 1) + " of " + ADD_STEPS.length : "";
   elementById("add-more-button").hidden = !(screen.kind === "add" && isLastStep);
   showAddWarning("");
@@ -1868,6 +1918,38 @@ function renderAddStep() {
   elementById("not-boxed-button").hidden = !draft.isBoxed;
   if (screen.step === "all") renderAnswers();
 }
+/** The code or label from before the last day is no use, so a picture of it doesn't count. */
+function needsNewPicture(screen, draft) {
+  return screen.kind === "only" && screen.step === "picture" && isLate(draft) && !hasCodeSinceDeadline(draft.original || draft) && !(draft.pendingImage && draft.pendingImage.status === "ready");
+}
+/** The store's page for this return is what comes first, until it was opened or the new code is here. */
+function isStorePageNext(screen, draft) {
+  return isStorePageShown(screen, draft) && isLate(draft) && !draft.hasOpenedStorePage && (screen.step === "label" || needsNewPicture(screen, draft));
+}
+function isStorePageShown(screen, draft) {
+  return screen.kind === "only" && draft.isEditing && ["picture", "label"].includes(screen.step) && /^https:\/\/www\.amazon\.com\//.test(draft.returnPageUrl || "");
+}
+/** Past its last day or without a code: straight to this return's own page at the store, where a new one is made. */
+function renderGetCode(screen, draft) {
+  const isLabel = screen.step === "label";
+  const owner = ownerOf(draft);
+  const isLinked = isStorePageShown(screen, draft);
+  const texts = [];
+  if (isLabel || (isLinked && isLate(draft))) texts.push("This was due " + friendlyDate(draft.deadlineDate) + ", so the old " + (isLabel ? "label" : "code") + " may not work.");
+  if (isLinked) texts.push(owner && !isMe(owner) ? "It's in " + owner + "'s Amazon account, so open it on " + owner + "'s phone." : "It opens in your Amazon account.");
+  if (isLabel) texts.push((isLinked ? "Print" : "Get a new one from the store's app or email. Print") + " the new label and stick it " + (draft.isBoxed ? "over the old one." : "on the packed box."));
+  // Which one it is, so a new label or code never goes with the wrong box.
+  const isNamed = isLabel || (screen.kind === "only" && screen.step === "picture" && isLate(draft));
+  setHtml(elementById("get-code"), (isNamed ? '<p class="lead">' + escapeHtml(fullName(draft)) + "</p>" : "") +
+    (isLabel && draft.isBoxed && draft.boxDetails ? '<p class="box-line"><b>Box:</b> ' + escapeHtml(draft.boxDetails) + "</p>" : "") + (texts.length ? "<p>" + escapeHtml(texts.join(" ")) + "</p>" : "") +
+    (isLinked ? '<a class="app-button' + (isStorePageNext(screen, draft) ? " app-button--next" : "") + '" id="store-page-link" target="_blank" rel="noopener" href="' + escapeHtml(draft.returnPageUrl) + '">Open this return on Amazon</a>' : ""));
+}
+elementById("get-code").addEventListener("click", event => {
+  if (!event.target.closest("a")) return;
+  applicationState.draft.hasOpenedStorePage = true;
+  // After the tap has opened the page: drawing it again at once would take the link away under the finger.
+  setTimeout(renderDraftImage);
+});
 /** The main button says what it does on this screen. It is solid only when it is the next step. */
 function renderAddButton() {
   const screen = currentAddScreen();
@@ -1875,17 +1957,20 @@ function renderAddButton() {
   if (!screen || !draft || draft.isSaving) return;
   keepDrafts();
   const button = elementById("save-return-button");
-  const isPictureMissing = screen.step === "picture" && !draftHasPicture(draft);
+  renderGetCode(screen, draft);
+  const isPictureMissing = screen.step === "picture" && (!draftHasPicture(draft) || needsNewPicture(screen, draft));
+  const isStorePageFirst = isStorePageNext(screen, draft);
   const isAnswerMissing = isPictureMissing || (screen.step === "where" && !draft.dropOffPlace);
   const isSaveButton = screen.kind === "all" || screen.kind === "only" || screen.step === ADD_STEPS[ADD_STEPS.length - 1];
   if (screen.step === "box" && !draft.isBoxed) button.textContent = "Boxed and ready";
+  else if (screen.step === "label") button.textContent = "The new label is on";
   else if (screen.kind === "one") button.textContent = "Done";
   else if (isSaveButton) button.textContent = draft.isEditing ? "Save changes" : "Save return";
   else button.textContent = isPictureMissing ? "No code yet, skip" : isAnswerMissing ? "Not sure yet, skip" : "Next";
-  button.classList.toggle("app-button--next", !(isAnswerMissing && screen.kind === "add") && !isPictureMissing);
+  button.classList.toggle("app-button--next", !(isAnswerMissing && screen.kind === "add") && !isPictureMissing && !isStorePageFirst);
   button.disabled = (screen.kind === "only" && isAnswerMissing) || Boolean(draft.isAddingPhoto);
   elementById("not-boxed-button").disabled = Boolean(draft.isAddingPhoto);
-  elementById("pick-image-button").classList.toggle("app-button--next", isPictureMissing);
+  elementById("pick-image-button").classList.toggle("app-button--next", isPictureMissing && !isStorePageFirst);
 }
 
 /** Every answer as a row. */
@@ -2134,6 +2219,12 @@ function renderDraftImage() {
     return;
   }
   setHtml(elementById("image-preview-thumb"), codePictureHtml(draft, "thumb"));
+  if (needsNewPicture(currentAddScreen() || {}, draft)) {
+    elementById("pick-image-button").textContent = "Choose a picture";
+    status.textContent = "This is the old code";
+    hint.textContent = "Choose a picture of the new one.";
+    return;
+  }
   if (draft.codeText) {
     status.textContent = draft.codeFormat === "qr_code" ? "QR code found" : "Barcode found";
     hint.textContent = "At the store it will be shown large and sharp.";
@@ -2192,6 +2283,7 @@ elementById("add-form").addEventListener("submit", event => {
   // A quick second tap on Next must not skip a question.
   if (screen.kind === "add" && isAccidentalSecondTap("add-step", 350)) return;
   if (screen.step === "box") { draft.isBoxed = true; leaveBoxStep(); return; }
+  if (screen.step === "label") { Object.assign(draft, { isBoxed: true, newLabelOn: todayAsDateString() }); leaveBoxStep(); return; }
   if (screen.kind === "one") { goBack(); return; }
   const stepNumber = ADD_STEPS.indexOf(screen.step);
   if (screen.kind === "add" && stepNumber < ADD_STEPS.length - 1) { openScreen("add-sheet", { step: ADD_STEPS[stepNumber + 1], kind: "add" }); return; }
@@ -2255,7 +2347,7 @@ const RETURN_FIELDS = [
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
-  "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId"
+  "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId", "newLabelOn"
 ];
 /** Only what was changed on this phone, so an edit never undoes what the other person did to the same return. */
 function changesInDraft(draft) {

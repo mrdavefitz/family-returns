@@ -52,7 +52,7 @@ function sampleReturns() {
   const toReturn = (id, itemName, owner, more) => ({ id, itemName, status: "toReturn", storeName: "Amazon", dropOffPlace: "UPS Store", deadlineDate: dateFromToday(42), codeFormat: "qr_code", codeText: "SAMPLE-" + id, bringItems: ["The item"], ownedBy: owner, addedBy: owner, createdAt: 1, ...more });
   const noCode = { codeFormat: "", codeText: "" };
   return [
-    toReturn("camera", "Instant camera film, twin pack", "Alex", { packingNeeded: "boxAndLabel", ...noCode, deadlineDate: dateFromToday(-34), refundAmount: "21" }),
+    toReturn("camera", "Instant camera film, twin pack", "Alex", { packingNeeded: "boxAndLabel", ...noCode, deadlineDate: dateFromToday(-34), refundAmount: "21", returnPageUrl: "https://www.amazon.com/sample" }),
     toReturn("sealer", "Kitchen bag sealer", "Sam", { itemPhotoFileId: "photo", packingNeeded: "box", refundAmount: "131.44" }),
     toReturn("cover", "Floor cord cover, self adhesive, extra long, brown", "Sam", { packingNeeded: "none", refundAmount: "18.31" }),
     toReturn("mattress-1", "Double camping mattress, extra thick, forest green", "Sam", { packingNeeded: "box", refundAmount: "161.61" }),
@@ -64,7 +64,7 @@ function sampleReturns() {
     toReturn("nameless-2", "Return from Amazon (check the email)", "Alex", { packingNeeded: "none", refundAmount: "102.26" }),
     toReturn("shorts", "Running shorts", "Alex", { itemPhotoFileId: "photo", packingNeeded: "none", refundAmount: "27.91" }),
     toReturn("sheets", "Queen sheet set", "Alex", { packingNeeded: "none", refundAmount: "37.70" }),
-    toReturn("comforter", "Fleece comforter", "Alex", { packingNeeded: "none", dropOffPlace: "FedEx", deadlineDate: dateFromToday(-30), ...noCode }),
+    toReturn("comforter", "Fleece comforter", "Alex", { packingNeeded: "none", dropOffPlace: "FedEx", deadlineDate: dateFromToday(-30), ...noCode, returnPageUrl: "https://www.amazon.com/sample" }),
     toReturn("pad", "Sleeping pad", "Sam", { packingNeeded: "box", dropOffPlace: "FedEx", storeName: "Walmart", deadlineDate: dateFromToday(13), refundAmount: "129.29" }),
     toReturn("charger", "Return from Racing Parts (check the email)", "Sam", { packingNeeded: "boxAndLabel", dropOffPlace: "", storeName: "Racing Parts", deadlineDate: dateFromToday(18), ...noCode }),
     toReturn("lamp", "Table lamp", "Sam", { storeName: "Target", dropOffPlace: "Same store", status: "returned", returnedOn: dateFromToday(-14), refundAmount: "34.99" })
@@ -78,6 +78,7 @@ async function openApp(browser, address, screenName, colorScheme, returns = samp
   const context = await browser.newContext({ ...screen, colorScheme });
   const sheet = { returns, questions: [], pictures: { photo: "data:image/png;base64," + samplePicture().buffer.toString("base64") }, hasSignal: true };
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+  await context.route("https://www.amazon.com/**", route => route.fulfill({ contentType: "text/html", body: "The store's page" }));
   await context.route("https://script.google.com/**", async route => {
     if (!sheet.hasSignal) { await route.abort(); return; }
     const request = JSON.parse(route.request().postData());
@@ -433,6 +434,60 @@ const carryOut = {
     await app.tap("#detail-more summary");
     await app.tap("text=I'm keeping it");
     await savedStatus(app, "sheets", "kept");
+  },
+  async "before-you-go"(app) {
+    const checkAll = async () => { await checkScreen(app); if ((await app.page.locator("body").innerText()).includes("Board game")) throw new Error("the surprise is named"); };
+    const solid = () => app.page.locator(".app-button--next").locator("visible=true").innerText();
+    const isSolid = async words => { if ((await solid()) !== words) throw new Error("the solid button is " + (await solid()) + ", not " + words); };
+    const group = title => app.page.locator("#trip-list .trip-group").filter({ has: app.page.locator("h2", { hasText: title }) });
+    // Which return it is, and every button in reach without a scroll.
+    const saysWhich = async words => {
+      const text = await app.page.locator("#get-code").innerText();
+      if (words.some(word => !text.includes(word))) throw new Error("it doesn't say which return this is");
+      const lowest = await app.page.locator("#store-page-link, #pick-image-button, #save-return-button").locator("visible=true").evaluateAll(buttons => Math.max(...buttons.map(button => button.getBoundingClientRect().bottom)));
+      if (lowest > app.page.viewportSize().height) throw new Error("a button is below the screen");
+    };
+    const openStorePage = async () => { const [store] = await Promise.all([app.page.waitForEvent("popup"), app.tap("#store-page-link")]); await store.close(); };
+    Object.assign(app.find("camera"), { isBoxed: true, boxDetails: "White box, marked C" });
+    await app.refresh();
+    await app.page.locator("text=Boxed. White box, marked C").first().waitFor({ state: "attached" });
+    await app.tap("[data-open-trip]");
+    await app.waitForTitle("9 to sort out");
+    const taps = app.taps;
+    await checkAll();
+    await isSolid("New label");
+    const listed = await app.page.locator("#trip-list [data-open-return]").evaluateAll(rows => rows.map(row => row.dataset.openReturn));
+    const expected = app.sheet.returns.filter(record => record.status === "toReturn").map(record => record.id);
+    if (listed.length !== expected.length || expected.some(id => !listed.includes(id))) throw new Error("not every return is listed once");
+    if (!(await group("Past the drop-off date").locator(".app-late").count())) throw new Error("late isn't red");
+
+    // A new label, on a box that was packed before the last day too.
+    await app.tap("[data-edit-step=label][data-return-id=camera]");
+    await app.waitForTitle("Get a new label");
+    await saysWhich(["Instant camera film, twin pack", "White box, marked C"]);
+    await checkAll();
+    await isSolid("Open this return on Amazon");
+    await openStorePage();
+    await app.page.locator("#save-return-button.app-button--next").waitFor();
+    await isSolid("The new label is on");
+    await app.tap("#save-return-button");
+    await app.waitForTitle("8 to sort out");
+    await app.waitFor("saved as labeled", () => app.find("camera").isBoxed === true && app.find("camera").newLabelOn === dateFromToday(0));
+
+    // A new code. Until there is one, nothing can be saved.
+    await app.tap("[data-edit-step=picture][data-return-id=comforter]");
+    await app.waitForTitle("Get a new code");
+    await saysWhich(["Fleece comforter"]);
+    await checkAll();
+    await isSolid("Open this return on Amazon");
+    if (await app.page.locator("#save-return-button").isEnabled()) throw new Error("the old code can be saved again");
+    await openStorePage();
+    await app.page.locator("#pick-image-button.app-button--next").waitFor();
+    await app.page.setInputFiles("#code-image-input", samplePicture());
+    await app.page.locator("#save-return-button.app-button--next:enabled").waitFor();
+    await app.tap("#save-return-button");
+    await app.waitForTitle("7 to sort out");
+    app.taps = taps;
   },
   async "surprise"(app) {
     const isNamed = async () => (await app.page.locator("body").innerText()).includes("Board game");

@@ -4,6 +4,7 @@
   "jobs": [
     { "id": "hand-over", "name": "Show the codes for a whole pile at the counter", "result": "The first code is on screen, big enough to scan", "maxTaps": 1 },
     { "id": "mark-returned", "name": "Hand over a whole pile, one code after another", "result": "Every return in it waits for its refund and the next store is on screen", "maxTaps": 14 },
+    { "id": "before-you-go", "name": "See what is missing before a trip", "result": "Every return with something missing is listed with the button that fixes it", "maxTaps": 1 },
     { "id": "take-some", "name": "Take only some of a pile", "result": "Only the ticked ones are shown at the counter", "maxTaps": 4 },
     { "id": "share-the-run", "name": "See what the other person is taking", "result": "It's marked as theirs and left out of this phone's codes", "maxTaps": 0 },
     { "id": "other-store", "name": "Hand over at a different store", "result": "Its first code is on screen", "maxTaps": 2 },

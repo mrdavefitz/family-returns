@@ -12,9 +12,9 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="ui-spec/dist/standard.css?v=30">
-<link rel="stylesheet" href="ui-spec/dist/apps.css?v=30">
-<link rel="stylesheet" href="styles.css?v=30">
+<link rel="stylesheet" href="ui-spec/dist/standard.css?v=31">
+<link rel="stylesheet" href="ui-spec/dist/apps.css?v=31">
+<link rel="stylesheet" href="styles.css?v=31">
 </head>
 <body>
 
@@ -31,6 +31,7 @@
     <h1 class="app-title" id="next-title">To return</h1>
     <button type="button" class="app-button" id="add-button" data-go-place="add" aria-label="Add a return"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></g></svg>Add</button>
   </div>
+  <div id="trip-button"></div>
   <div class="app-notice" id="sync-problem" role="status" hidden></div>
   <div class="return-columns">
     <div class="stack">
@@ -111,6 +112,7 @@
 
   <form id="add-form" novalidate><div class="page">
     <h1 class="app-title" id="add-sheet-title"></h1>
+    <div class="stack" data-step="picture label" id="get-code"></div>
     <div class="stack" data-step="picture">
       <input type="file" id="code-image-input" accept="image/*" hidden>
       <p id="picture-intro">The store's app gives you a code to scan. Pick your screenshot of it, or take a photo of the label or receipt.</p>
@@ -215,6 +217,11 @@
 </div></section>
 
 <!-- Surprises: your own gift returns, kept off the main list. -->
+<section class="sheet" id="trip-sheet" hidden aria-label="Before you go">
+  <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button><span class="top-bar__where">Before you go</span></div>
+  <div class="page"><h1 class="app-title" id="trip-title"></h1><div class="stack" id="trip-list"></div></div>
+</section>
+
 <section class="sheet" id="surprises-sheet" hidden aria-label="Surprises">
   <div class="top-bar"><button type="button" class="app-button" data-go-back><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m15 5-7 7 7 7"/></svg>Back</button></div>
   <div class="page"><h1 class="app-title">Surprises</h1><p id="surprises-text"></p><div class="stack" id="surprises-list"></div></div>
@@ -236,7 +243,7 @@
 
 <div role="status"><div class="ui-toast toast" id="toast" hidden><span id="toast-text"></span><button type="button" class="app-button" id="toast-action" hidden></button></div></div>
 
-<script src="qrcode.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="qrcode.js?v=31"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

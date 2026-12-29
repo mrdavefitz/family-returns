@@ -50,7 +50,8 @@ const RETURN_FIELDS = [
   "returnedOn", "returnedBy", "refundedOn", "addedBy", "createdAt", "updatedAt", "updatedBy",
   "importedFromGmail", "sourceEmailThreadId", "sourceEmailUrl", "calendarEventId", "calendarEventDate",
   "ownedBy", "isSurprise", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "storeProgress", "storeNews", "isReplacement",
-  "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId"
+  "changeTimes", "calendarReminderFor", "isBoxed", "boxDetails", "itemPhotoFileId", "boxPhotoFileId",
+  "returnPageUrl", "newLabelOn"
 ];
 /** Photos somebody took: of the item, and of the box it goes back in (see saveItemPhoto). The same list is in app.js. */
 const PHOTO_FIELDS = ["itemPhotoFileId", "boxPhotoFileId"];
@@ -525,6 +526,7 @@ function understandIncoming(incoming) {
   // An email with a label to print has no code: the picture described as one is only a drawing of a box.
   email.codePictureAddress = incoming.packingNeeded === "boxAndLabel" ? "" : incoming.codePictureAddress || "";
   incoming.storeReturnNumber = email.storeReturnNumber;
+  incoming.returnPageUrl = returnPageFrom(emailCopyHtml, email.storeReturnNumber);
   incoming.productCodes = email.productCodes;
   incoming.isReplacement = email.isReplacement;
   if (facts.bringItems) incoming.bringItems = facts.bringItems;
@@ -565,13 +567,13 @@ function fillInFromStartedEmail(existing, email, incoming, isExpired) {
 
   const fills = {};
   if (isReplacingOldCode) {
-    ["dropOffPlace", "packingNeeded", "sourceEmailThreadId", "sourceEmailUrl", "emailCopyFileId", "storeReturnNumber"].forEach(fieldName => {
+    ["dropOffPlace", "packingNeeded", "sourceEmailThreadId", "sourceEmailUrl", "emailCopyFileId", "storeReturnNumber", "returnPageUrl"].forEach(fieldName => {
       if (incoming[fieldName] !== "" && incoming[fieldName] !== undefined) fills[fieldName] = incoming[fieldName];
     });
     // The old code is dead even when the new one couldn't be fetched.
     Object.assign(fills, { codeImageFileId: incoming.codeImageFileId || "", codeCropFileId: "", codeFormat: "", codeText: "" });
   }
-  const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "sourceEmailThreadId", "sourceEmailUrl", "ownedBy", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "isReplacement"].concat(email.isSwapNotice ? [] : "orderNumber");
+  const fillableFields = ["codeImageFileId", "codeCropFileId", "codeFormat", "codeText", "dropOffPlace", "sourceEmailThreadId", "sourceEmailUrl", "ownedBy", "emailCopyFileId", "packingNeeded", "storeReturnNumber", "productCodes", "isReplacement", "returnPageUrl"].concat(email.isSwapNotice ? [] : "orderNumber");
   fillableFields.forEach(fieldName => { if (!(fieldName in fills) && !existing[fieldName] && incoming[fieldName]) fills[fieldName] = incoming[fieldName]; });
   if (isPlaceholderName(existing.itemName) && !isPlaceholderName(incoming.itemName)) fills.itemName = incoming.itemName;
   // Its amount and last day count from when the email was sent (see STORE_NEWS.started).
@@ -1398,7 +1400,7 @@ function isPlaceholderName(itemName) {
 
 /**
  * One-time: reads the saved emails of the returns already on the list again, and fills in what an older version of
- * this script missed: a name, the store's return number, the product, how to pack it, and whether it is a swap. It also
+ * this script missed: a name, the store's return number and page, the product, how to pack it, and whether it is a swap. It also
  * takes away the calendar reminders of returns that were deleted. Safe to run again.
  */
 function catchUpFromSavedEmails() {
@@ -1407,17 +1409,37 @@ function catchUpFromSavedEmails() {
   readAllReturns().filter(record => record.emailCopyFileId).forEach(record => {
     let facts;
     let packingNeeded;
+    let returnPageUrl;
     try {
       const emailCopyHtml = readEmailCopy(record.emailCopyFileId);
       facts = readEmailFacts(emailCopyHtml, record.storeName);
       packingNeeded = packingNeededFrom(emailCopyHtml);
+      returnPageUrl = returnPageFrom(emailCopyHtml, record.storeReturnNumber || facts.storeReturnNumber);
     } catch (error) { return; }
     const changes = {};
     ["storeReturnNumber", "productCodes", "isReplacement"].forEach(fieldName => { if (!record[fieldName] && facts[fieldName]) changes[fieldName] = facts[fieldName]; });
     if (!record.packingNeeded && packingNeeded) changes.packingNeeded = packingNeeded;
+    if (!record.returnPageUrl && returnPageUrl) changes.returnPageUrl = returnPageUrl;
     if (isPlaceholderName(record.itemName)) changes.itemName = facts.itemName || record.itemName;
     saveStoreChanges(record, changes);
   });
+}
+
+/**
+ * This return's own page at Amazon, where a new code or label can be made. Put together again from the numbers in the
+ * email's link, so nothing else in a link gets into the app. Blank for other stores, and when the number isn't this return's.
+ */
+function returnPageFrom(emailHtml, storeReturnNumber) {
+  if (!storeReturnNumber) return "";
+  // Amazon's links go through its click counter, with the real address inside, written as %3F and %26.
+  const links = String(emailHtml || "").match(/amazon\.com(?:\/|%2F)spr(?:\/|%2F)returns(?:\/|%2F)prep(?:\?|%3F)[^"'\s<>]*/gi) || [];
+  for (const link of links) {
+    const address = link.replace(/&amp;/g, "&").replace(/%3D/gi, "=").replace(/%26/gi, "&").replace(/%3F/gi, "?");
+    const valueOf = name => (new RegExp("[?&]" + name + "=([A-Za-z0-9-]+)").exec(address) || [])[1] || "";
+    if (valueOf("rmaId") !== storeReturnNumber) continue;
+    return "https://www.amazon.com/spr/returns/prep?" + ["contractId", "rmaId", "orderId"].filter(valueOf).map(name => name + "=" + valueOf(name)).join("&");
+  }
+  return "";
 }
 
 /**
