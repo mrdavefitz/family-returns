@@ -1002,6 +1002,51 @@ function loadingCardHtml() {
 const DAYS_WORTH_POINTING_OUT = 14;
 const NO_PLACE = "Drop-off not set";
 
+/* =========================================================================
+   Before you go: everything still to return, at every store, checked for what would go wrong at the counter
+   ========================================================================= */
+/** Each return is listed once, under the first of these that fits. The rest is said in its own line. */
+const TRIP_CHECKS = [
+  { title: "Past the drop-off date", hint: "The old code or label may not work any more.", isWrong: record => isLate(record) && !hasCodeSinceDeadline(record), short: "past its date", step: record => needsPrintedLabel(record) ? "box" : "picture", button: record => needsPrintedLabel(record) ? "New label" : "New code" },
+  { title: "No code yet", hint: "Get it from the store's app or email.", isWrong: record => !hasCode(record) && !needsPrintedLabel(record), short: "no code", step: "picture", button: () => "Add code" },
+  { title: "No store set", hint: "Say where it goes back.", isWrong: record => !record.dropOffPlace, short: "no store set", step: "where", button: () => "Pick store" },
+  { title: "Needs a box and a label", hint: "Print the label and stick it on the box.", isWrong: record => needsPrintedLabel(record) && !record.isBoxed, short: "needs a box and a label", step: "box", button: () => "Box up" },
+  { title: "Needs a box", hint: "The store prints the label.", isWrong: record => record.packingNeeded === "box" && !record.isBoxed, short: "needs a box", step: "box", button: () => "Box up" },
+  { title: "Packing not known", hint: "Say if it needs a box.", isWrong: record => !packingGroupOf(record).value, short: "packing not known", step: "packing", button: () => "Say how" }
+];
+/** A code that was added after the last day is a new one. So is a label on a box that was packed after it. */
+function hasCodeSinceDeadline(record) {
+  const addedAt = (changeTimesOf(record).codeImageFileId || {}).at;
+  const boxedAt = needsPrintedLabel(record) && record.isBoxed && (changeTimesOf(record).isBoxed || {}).at;
+  return Boolean((hasCode(record) && addedAt && dateToDateString(new Date(addedAt)) > record.deadlineDate) || (boxedAt && dateToDateString(new Date(boxedAt)) > record.deadlineDate));
+}
+function tripProblemsOf(record) { return TRIP_CHECKS.filter(check => check.isWrong(record)); }
+function tripCheck() {
+  const records = groupReturns(applicationState.returnRecords).toReturn;
+  return { records, toFix: records.filter(record => tripProblemsOf(record).length), ready: records.filter(record => !tripProblemsOf(record).length) };
+}
+function tripRowHtml(record, check, isNextStep) {
+  const id = escapeHtml(record.id);
+  const also = tripProblemsOf(record).slice(1).map(other => other.short).filter(words => words !== "no code");
+  const facts = [record.dropOffPlace ? placeOfRecord(record) : "", whoseText(record), isUrgent(record) ? dueSoonText(record) : ""].filter(Boolean).join(", ");
+  const label = check && check.button(record);
+  return '<div class="pile-row"><button type="button" class="app-row" data-open-return="' + id + '"><span><b>' + escapeHtml(listName(record)) + "</b><small>" + escapeHtml(facts) + "</small>" +
+    (also.length ? "<small>" + escapeHtml("Also " + also.join(", ")) + "</small>" : "") + "</span></button>" +
+    (label ? '<button type="button" class="app-button' + (isNextStep ? " app-button--next" : "") + '" data-edit-step="' + (typeof check.step === "function" ? check.step(record) : check.step) + '" data-return-id="' + id + '"' + aboutItem(label, record) + ">" + label + "</button>" : "") + "</div>";
+}
+function renderTripCheck() {
+  const { records, toFix, ready } = tripCheck();
+  elementById("trip-title").textContent = toFix.length ? toFix.length + " to sort out" : records.length ? "All ready to go" : "Nothing to return";
+  const groups = TRIP_CHECKS.map(check => ({ check, inGroup: toFix.filter(record => tripProblemsOf(record)[0] === check) })).filter(({ inGroup }) => inGroup.length);
+  setHtml(elementById("trip-list"), groups.map(({ check, inGroup }, index) => '<section class="stack trip-group"><div><h2 class="app-heading">' + check.title + " (" + inGroup.length + ")</h2><p>" + check.hint + '</p></div><div class="ui-card row-list">' +
+    inGroup.map((record, place) => tripRowHtml(record, check, !index && !place)).join("") + "</div></section>").join("") +
+    (ready.length ? '<details class="ui-card app-fold"' + (toFix.length ? "" : " open") + "><summary>Ready to go (" + ready.length + ')</summary><div class="row-list">' + ready.map(record => tripRowHtml(record)).join("") + "</div></details>" : ""));
+}
+function renderTripButton() {
+  const { records, toFix } = tripCheck();
+  setHtml(elementById("trip-button"), records.length ? '<button type="button" class="app-button" data-open-trip>' + (toFix.length ? "Before you go: " + toFix.length + " to sort out" : "Before you go: all ready") + "</button>" : "");
+}
+
 /** Every store with something to return: a warning from the store first, then anything due in the next few days, then the biggest pile. No store yet comes last. */
 function pilesToReturn() {
   // Late first, then by date; this phone's person's own before the other's, so each finds their boxes quickly.
@@ -1256,6 +1301,8 @@ function renderReturnPlace() {
   const isExamples = applicationState.isShowingExamples;
   const isLoading = isListLoading();
   renderPile(pilesToReturn(), isLoading);
+  renderTripButton();
+  if (openSheetId() === "trip-sheet") renderTripCheck();
 
   // Handed over today: still here until tomorrow, so a wrong scan can be put right before leaving the counter.
   const { toReturn, waitingForRefund } = groupReturns(applicationState.returnRecords);
@@ -1412,6 +1459,7 @@ document.addEventListener("click", event => {
   else if (data.openPhoto) openPhoto(data.openPhoto, data.photoField);
   else if (data.showCodes) openStoreQueue(data.showCodes.split(","), data.placeLabel);
   else if ("openSurprises" in data) openScreen("surprises-sheet");
+  else if ("openTrip" in data) { renderTripCheck(); openScreen("trip-sheet"); }
   else if (data.pickPlace) pickPlace(data.pickPlace);
   else if (data.answer) answerQuestion(data.question, data.answer);
   else if (data.questionEmail) openEmailCopy(applicationState.questions.find(question => question.id === data.questionEmail));
@@ -1524,6 +1572,7 @@ function goBackSteps(count, afterwards) {
 /** Back on a return or its code: what was changed meanwhile, here or on the other phone, shows there too. */
 function renderReturnUnderneath() {
   if (openSheetId() === "detail-sheet") renderDetail();
+  if (openSheetId() === "trip-sheet") renderTripCheck();
   if (openSheetId() === "store-sheet" && storeSession.placeName) renderStoreCard();
 }
 function goBack() { goBackSteps(1); }
@@ -1867,6 +1916,18 @@ function renderAddStep() {
   elementById("box-label-hint").hidden = !needsPrintedLabel(draft);
   elementById("not-boxed-button").hidden = !draft.isBoxed;
   if (screen.step === "all") renderAnswers();
+  renderGetCode(screen, draft);
+}
+/** Past its last day or without a code: straight to this return's own page at the store, where a new one is made. */
+function renderGetCode(screen, draft) {
+  const isAsked = screen.kind === "only" && draft.isEditing && /^https:\/\/www\.amazon\.com\//.test(draft.returnPageUrl || "") &&
+    (screen.step === "picture" || (screen.step === "box" && needsPrintedLabel(draft) && isLate(draft)));
+  const what = needsPrintedLabel(draft) ? "label" : "code";
+  if (isAsked && screen.step === "picture" && isLate(draft)) elementById("add-sheet-title").textContent = "Get a new code";
+  const owner = ownerOf(draft);
+  setHtml(elementById("get-code"), !isAsked ? "" : "<p>" + escapeHtml((isLate(draft) ? "This was due " + friendlyDate(draft.deadlineDate) + ", so the old " + what + " may not work. " : "") +
+    (owner && !isMe(owner) ? "It's in " + owner + "'s Amazon account, so open it on " + owner + "'s phone." : "It opens in your Amazon account.")) + "</p>" +
+    '<a class="app-button" target="_blank" rel="noopener" href="' + escapeHtml(draft.returnPageUrl) + '">Open this return on Amazon</a>' );
 }
 /** The main button says what it does on this screen. It is solid only when it is the next step. */
 function renderAddButton() {
