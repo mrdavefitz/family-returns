@@ -140,7 +140,7 @@ async function carryOutRound(browser, address, round) {
       if (!await phone.detail(id, "add-receipt")) { await chosen; return false; }
       const files = await chosen;
       if (!files) return false;
-      await files.setFiles(path.join(appFolder, "icons", "badge-96.png"));
+      await files.setFiles(path.join(appFolder, "icons", "box-badge-96.png"));
       await pause(250);
       actions.push({ person: phone.person, id, kind: "receipt" });
     },
