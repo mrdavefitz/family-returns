@@ -40,6 +40,7 @@ A shared list of things to send back, for two Android phones. Snap or share the 
 | `tests/return-emails.cjs` | Every kind of store email, in the order they really come, run against the real back end |
 | `service-worker.js` | Offline copy of the app, and screenshots from Android's Share menu |
 | `manifest.webmanifest` | Install details, home-screen shortcuts, Share menu target |
+| `icons/` | The logo. A changed picture needs a new file name: installed apps on Android only fetch an icon again when its address changes |
 | `qrcode.js` | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4 (MIT), redraws QR codes sharply |
 | `apps-script/Code.gs` | The back end, pasted into the Sheet's Apps Script editor |
 | `apps-script/GmailWatch.gs` | Reads store emails, in the Sheet's project and in the second person's own |
